@@ -4,11 +4,12 @@ import { motion, AnimatePresence } from "framer-motion";
 import { Loader2, Send, AlertTriangle } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { cn } from "@/lib/utils";
+import ThrowAnimation from "@/components/ThrowAnimation";
 
 const MOODS = [
-  { value: "good", label: "Bright", desc: "Sharing light", color: "bg-amber-400", ring: "ring-amber-400/50", text: "text-amber-300" },
-  { value: "neutral", label: "Calm", desc: "Just a thought", color: "bg-sky-400", ring: "ring-sky-400/50", text: "text-sky-300" },
-  { value: "bad", label: "Stormy", desc: "Weathering it", color: "bg-slate-400", ring: "ring-slate-400/50", text: "text-slate-300" },
+  { value: "good", label: "Bright", desc: "Sharing light", color: "bg-amber-400", ring: "ring-amber-400/50", text: "text-amber-300", glass: "text-amber-200/80" },
+  { value: "neutral", label: "Calm", desc: "Just a thought", color: "bg-sky-400", ring: "ring-sky-400/50", text: "text-sky-300", glass: "text-cyan-200/70" },
+  { value: "bad", label: "Stormy", desc: "Weathering it", color: "bg-slate-400", ring: "ring-slate-400/50", text: "text-slate-300", glass: "text-slate-300/70" },
 ];
 
 export default function CastBottle() {
@@ -55,31 +56,28 @@ export default function CastBottle() {
   };
 
   if (result) {
+    const glass = MOODS.find((m) => m.value === mood)?.glass;
     return (
-      <motion.div
-        initial={{ opacity: 0, y: 20 }}
-        animate={{ opacity: 1, y: 0 }}
-        className="flex flex-col items-center text-center max-w-md mx-auto"
-      >
+      <div className="flex flex-col items-center text-center max-w-md mx-auto w-full">
+        <ThrowAnimation glass={glass} />
         <motion.div
-          initial={{ y: 100, opacity: 0, scale: 0.5 }}
-          animate={{ y: 0, opacity: 1, scale: 1 }}
-          transition={{ duration: 1.2, ease: "easeOut" }}
-          className="mb-8"
+          initial={{ opacity: 0, y: 10 }}
+          animate={{ opacity: 1, y: 0 }}
+          transition={{ delay: 1.8, duration: 0.8 }}
+          className="flex flex-col items-center"
         >
-          <BottleSVG className="w-16 h-24 text-cyan-200/70" />
+          <p className="text-lg font-display text-cyan-50/90 leading-relaxed mt-6 mb-8">
+            {result}
+          </p>
+          <Button
+            onClick={reset}
+            variant="outline"
+            className="border-cyan-400/30 text-cyan-200 hover:bg-cyan-400/10 hover:text-cyan-100"
+          >
+            Cast another
+          </Button>
         </motion.div>
-        <p className="text-lg font-display text-cyan-50/90 leading-relaxed mb-8">
-          {result}
-        </p>
-        <Button
-          onClick={reset}
-          variant="outline"
-          className="border-cyan-400/30 text-cyan-200 hover:bg-cyan-400/10 hover:text-cyan-100"
-        >
-          Cast another
-        </Button>
-      </motion.div>
+      </div>
     );
   }
 
@@ -202,21 +200,5 @@ export default function CastBottle() {
       </div>
 
     </motion.div>
-  );
-}
-
-function BottleSVG({ className }) {
-  return (
-    <svg viewBox="0 0 64 96" className={className} fill="none">
-      <path
-        d="M26 4h12v12l4 8v56a8 8 0 01-8 8H30a8 8 0 01-8-8V24l4-8V4z"
-        fill="currentColor"
-        fillOpacity="0.15"
-        stroke="currentColor"
-        strokeWidth="1.5"
-      />
-      <rect x="24" y="44" width="16" height="14" rx="1" fill="currentColor" fillOpacity="0.25" stroke="currentColor" strokeWidth="1" />
-      <path d="M28 50h8M28 54h6" stroke="currentColor" strokeWidth="0.75" strokeLinecap="round" />
-    </svg>
   );
 }

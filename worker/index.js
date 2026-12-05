@@ -120,9 +120,10 @@ async function shore(request, env) {
     return json({ error: "This device has been banned." }, 403);
   }
 
+  const dayStart = startOfUtcDay(now);
   const receivedToday = await env.DB.prepare(
     "SELECT COUNT(*) AS n FROM deliveries WHERE receiver_device = ? AND created_at >= ?"
-  ).bind(device, startOfUtcDay(now)).first("n");
+  ).bind(device, dayStart).first("n");
 
   let delivered = 0;
   const slotsLeft = DAILY_LIMIT - receivedToday;
@@ -155,7 +156,7 @@ async function shore(request, env) {
   }
 
   const { results: rows } = await env.DB.prepare(
-    `SELECT bottle_id, bottle_message, bottle_mood, bottle_cast_at, bottle_source FROM deliveries
+    `SELECT bottle_id, bottle_message, bottle_mood, bottle_cast_at, bottle_source, created_at FROM deliveries
       WHERE receiver_device = ? ORDER BY created_at DESC, bottle_cast_at DESC LIMIT 50`
   ).bind(device).all();
 
@@ -167,6 +168,7 @@ async function shore(request, env) {
       mood: d.bottle_mood || "neutral",
       created_date: new Date(d.bottle_cast_at).toISOString(),
       system: d.bottle_source === "system",
+      today: d.created_at >= dayStart, // washed up today (shown on the sand)
     })),
     dailyLimit: DAILY_LIMIT,
     receivedToday: total,

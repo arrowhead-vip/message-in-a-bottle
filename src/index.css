@@ -35,6 +35,30 @@ body {
   }
 }
 
+/* Unopened bottles on the sand glow softly */
+@keyframes bottle-glow {
+  0%,
+  100% {
+    opacity: 0.35;
+    transform: scale(0.9);
+  }
+  50% {
+    opacity: 1;
+    transform: scale(1.15);
+  }
+}
+
+/* Bottles rock gently where they lie */
+@keyframes bottle-rock {
+  0%,
+  100% {
+    transform: rotate(-4deg);
+  }
+  50% {
+    transform: rotate(4deg);
+  }
+}
+
 @media (prefers-reduced-motion: reduce) {
   *,
   *::before,
