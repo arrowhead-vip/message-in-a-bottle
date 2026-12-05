@@ -22,7 +22,10 @@ import { getClientIP, regexModerate, llmModerate } from "./moderation.js";
 import { getVapid, isValidEndpoint, sendPush } from "./push.js";
 
 const SHORE_SIZE = 3;           // things on someone's shore at once
-const DAILY_ARRIVALS = 5;       // per device per day: 3, plus up to 2 more after letting go
+const DAILY_ARRIVALS = 5;       // per device per day, 3 on the shore at a time; letting go brings the next
+const USER_PER_DAY = 3;         // of those: up to 3 bottles from people
+const SYSTEM_MIN_PER_DAY = 2;   // and every day at least 2 app-written items,
+const SYSTEM_MAX_PER_DAY = 3;   // or 3 when there aren't enough people's bottles
 const BOTTLE_TTL_MS = 24 * 3600 * 1000;   // a cast bottle drifts for 24h, then is deleted
 const DELIVERY_TTL_MS = 26 * 3600 * 1000; // shore copies outlive any timezone's "today", then are deleted
 const MAX_STRIKES = 5;          // contact-info warnings before a device is banned for good
@@ -187,14 +190,16 @@ async function shore(request, env) {
 
   const dayStart = startOfLocalDay(now, getTzOffset(request));
   const onShore = await shoreRows(env, device, dayStart);
-  const arrivalsToday = await env.DB.prepare(
-    "SELECT COUNT(*) AS n FROM deliveries WHERE receiver_device = ? AND created_at >= ?"
-  ).bind(device, dayStart).first("n");
+  const today = await env.DB.prepare(
+    `SELECT COALESCE(SUM(bottle_source = 'user'), 0) AS users, COALESCE(SUM(bottle_source = 'system'), 0) AS system
+       FROM deliveries WHERE receiver_device = ? AND created_at >= ?`
+  ).bind(device, dayStart).first();
+  const arrivalsToday = today.users + today.system;
 
   const slots = Math.min(SHORE_SIZE - onShore.length, DAILY_ARRIVALS - arrivalsToday);
   let newIds = [];
   if (slots > 0) {
-    const picked = await pickArrivals(env, device, now, slots);
+    const picked = await pickArrivals(env, device, now, slots, today);
     if (picked.length > 0) {
       const insert = env.DB.prepare(
         `INSERT OR IGNORE INTO deliveries
@@ -251,20 +256,32 @@ function toClient(d) {
   };
 }
 
-// Real people's bottles first. App-written starter items fill whatever is left
-// (still within the 5 a day). A device sees every starter item once before any repeats.
-async function pickArrivals(env, device, now, slots) {
+// Each day: up to 3 bottles from people and at least 2 app-written items (3 when
+// people's bottles run short), 5 in total. The first batch mixes them, so an
+// app-written item is on the shore from the start. A device sees every
+// app-written item once before any repeats.
+async function pickArrivals(env, device, now, slots, today) {
   const cutoff = now - BOTTLE_TTL_MS;
   const holdMs = Math.max(0, Number(env.HOLD_HOURS || 0)) * 3600 * 1000;
-  const { results: real } = await env.DB.prepare(
-    `SELECT id, message, mood, created_at, source, creature FROM bottles
-      WHERE source = 'user' AND status = 'floating' AND moderation_flag = 'clean'
-        AND sender_device != ? AND created_at <= ? AND created_at >= ?
-        AND id NOT IN (SELECT bottle_id FROM deliveries WHERE receiver_device = ?)
-      ORDER BY RANDOM() LIMIT ?`
-  ).bind(device, now - holdMs, cutoff, device, slots).all();
+  const remaining = DAILY_ARRIVALS - today.users - today.system;
+  const systemOwed = Math.max(0, SYSTEM_MIN_PER_DAY - today.system);
+  // people's bottles may use whatever isn't owed to app-written items...
+  let userRoom = Math.min(USER_PER_DAY - today.users, remaining - systemOwed);
+  // ...and keep one spot in this batch for an app-written item while one is still owed
+  if (systemOwed > 0) userRoom = Math.min(userRoom, slots - 1);
+  userRoom = Math.max(0, Math.min(userRoom, slots));
 
-  const left = slots - real.length;
+  const { results: real } = userRoom
+    ? await env.DB.prepare(
+        `SELECT id, message, mood, created_at, source, creature FROM bottles
+          WHERE source = 'user' AND status = 'floating' AND moderation_flag = 'clean'
+            AND sender_device != ? AND created_at <= ? AND created_at >= ?
+            AND id NOT IN (SELECT bottle_id FROM deliveries WHERE receiver_device = ?)
+          ORDER BY RANDOM() LIMIT ?`
+      ).bind(device, now - holdMs, cutoff, device, userRoom).all()
+    : { results: [] };
+
+  const left = Math.min(slots - real.length, SYSTEM_MAX_PER_DAY - today.system, remaining - real.length);
   if (left <= 0) return real;
 
   const unseen = () =>
