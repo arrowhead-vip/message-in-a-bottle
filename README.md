@@ -19,6 +19,10 @@ Moved off Base44 onto Cloudflare's free tier:
 - **Limits:** 3 bottles wash up per device per UTC day; 10 casts per device per day (protects the free AI quota).
 - **48-hour hold:** set `HOLD_HOURS` in `wrangler.jsonc` (currently `0` = off, as it was on Base44).
 
+## Known issues
+
+- **Phone regex false positives** (`worker/moderation.js`, `phoneRegex`): any 7+ digits in a row, with spaces/dashes/dots between them, counts as a phone number and earns a warning. A year range like `2019-2024` triggers it. Kept as-is on purpose for now (inherited from Base44); revisit if real users get warned for normal messages.
+
 ## Deploy
 
 Cloudflare Workers Builds, connected to this repo:
