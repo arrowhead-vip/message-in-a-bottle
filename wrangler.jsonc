@@ -1,0 +1,34 @@
+{
+  "$schema": "node_modules/wrangler/config-schema.json",
+  "name": "message-in-a-bottle",
+  "main": "worker/index.js",
+  "compatibility_date": "2026-06-01",
+  "observability": { "enabled": true },
+
+  // The React app (built by `npm run build`) is served as static files.
+  // /api/* goes to the Worker first; any other unknown path falls back to index.html.
+  "assets": {
+    "directory": "./dist",
+    "binding": "ASSETS",
+    "not_found_handling": "single-page-application",
+    "run_worker_first": ["/api/*"]
+  },
+
+  "d1_databases": [
+    {
+      "binding": "DB",
+      "database_name": "message-in-a-bottle",
+      "database_id": "827f55d8-ea38-4923-8436-ce46f47c5b4d",
+      "migrations_dir": "migrations"
+    }
+  ],
+
+  "ai": { "binding": "AI" },
+
+  "vars": {
+    // Workers AI model used for moderation (must support JSON mode).
+    "MODERATION_MODEL": "@cf/meta/llama-3.3-70b-instruct-fp8-fast",
+    // Hours a bottle must drift before it can wash up. 0 = off (same as Base44 today); 48 = the original plan.
+    "HOLD_HOURS": "0"
+  }
+}
