@@ -95,7 +95,7 @@ export default function NotifyToggle() {
   };
 
   return (
-    <div className="fixed top-3 right-3 z-40 flex flex-col items-end gap-2">
+    <div className="flex flex-col items-end gap-2">
       <button
         type="button"
         role="switch"

@@ -5,6 +5,7 @@ import { Loader2, Waves, Sparkles } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import Bottle from "@/components/Bottle";
 import Creature, { CREATURES } from "@/components/Creature";
+import Shoreline from "@/components/Shoreline";
 import { cn } from "@/lib/utils";
 
 const MOOD_STYLES = {
@@ -223,29 +224,11 @@ export function Beach({ bottles, arriving = new Set(), slots = {}, opened, onOpe
 
   return (
     <div className="relative h-56 w-full">
-      {/* line-drawn waterline */}
-      <svg
-        viewBox="0 0 400 30"
-        preserveAspectRatio="none"
-        className="absolute left-[-10%] w-[120%] h-8"
-        style={{ top: WATERLINE - 16 }}
-        aria-hidden="true"
-      >
-        <g fill="none" strokeLinecap="round" vectorEffect="non-scaling-stroke">
-          <path
-            d="M0,14 C50,6 90,22 150,14 C210,6 260,22 320,14 C360,8 385,18 400,14"
-            stroke="rgba(207,250,254,0.35)"
-            strokeWidth="1.4"
-            style={{ animation: "wave-drift 5s ease-in-out infinite" }}
-          />
-          <path
-            d="M0,22 C60,16 110,28 170,22 C230,16 280,28 340,22 C370,18 390,24 400,22"
-            stroke="rgba(207,250,254,0.18)"
-            strokeWidth="1.2"
-            style={{ animation: "wave-drift 7s ease-in-out infinite reverse" }}
-          />
-        </g>
-      </svg>
+      {/* the shoreline, full screen width */}
+      <Shoreline
+        className="absolute h-[120px]"
+        style={{ top: WATERLINE - 62, left: "calc(50% - 50vw)", width: "100vw" }}
+      />
 
       <AnimatePresence>
         {bottles.map((bottle, i) => {

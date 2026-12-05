@@ -4,7 +4,7 @@ import { motion, AnimatePresence } from "framer-motion";
 import { Loader2, Send, AlertTriangle } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { cn } from "@/lib/utils";
-import ThrowAnimation from "@/components/ThrowAnimation";
+import CastSequence from "@/components/CastSequence";
 
 const MOODS = [
   { value: "good", label: "Bright", desc: "Sharing light", color: "bg-amber-400", ring: "ring-amber-400/50", text: "text-amber-300", glass: "text-amber-200/80" },
@@ -17,6 +17,7 @@ export default function CastBottle() {
   const [mood, setMood] = useState("neutral");
   const [loading, setLoading] = useState(false);
   const [result, setResult] = useState(null);
+  const [thrown, setThrown] = useState(false);
   const [error, setError] = useState(null);
   const [warning, setWarning] = useState(null);
 
@@ -51,6 +52,7 @@ export default function CastBottle() {
     setMessage("");
     setMood("neutral");
     setResult(null);
+    setThrown(false);
     setError(null);
     setWarning(null);
   };
@@ -59,11 +61,11 @@ export default function CastBottle() {
     const glass = MOODS.find((m) => m.value === mood)?.glass;
     return (
       <div className="flex flex-col items-center text-center max-w-md mx-auto w-full pt-16">
-        <ThrowAnimation glass={glass} />
+        <CastSequence text={message} glass={glass} onThrown={() => setThrown(true)} />
         <motion.div
           initial={{ opacity: 0, y: 10 }}
-          animate={{ opacity: 1, y: 0 }}
-          transition={{ delay: 1.8, duration: 0.8 }}
+          animate={thrown ? { opacity: 1, y: 0 } : { opacity: 0, y: 10 }}
+          transition={{ delay: thrown ? 1.8 : 0, duration: 0.8 }}
           className="flex flex-col items-center"
         >
           <p className="text-lg font-display text-cyan-50/90 leading-relaxed mb-8">

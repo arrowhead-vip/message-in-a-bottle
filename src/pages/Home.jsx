@@ -4,6 +4,7 @@ import OceanBackground from "@/components/OceanBackground";
 import CastBottle from "@/components/CastBottle";
 import Shore from "@/components/Shore";
 import NotifyToggle from "@/components/NotifyToggle";
+import SoundToggle from "@/components/SoundToggle";
 import { cn } from "@/lib/utils";
 
 // A notification tap opens /?view=shore
@@ -22,7 +23,10 @@ export default function Home() {
   return (
     <div className="min-h-screen relative flex flex-col">
       <OceanBackground />
-      <NotifyToggle />
+      <div className="fixed top-3 right-3 z-40 flex items-start gap-2">
+        <SoundToggle />
+        <NotifyToggle />
+      </div>
 
       {/* Header */}
       <header className="pt-12 pb-4 px-6 text-center">

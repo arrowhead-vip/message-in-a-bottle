@@ -7,7 +7,8 @@ import Bottle from "@/components/Bottle";
 // the middle of the screen, splashes into the sea at the bottom (drawn by
 // OceanBackground), then bobs along the water and drifts off the edge.
 // Rendered in a portal so parent transforms don't trap it inside the page.
-export default function ThrowAnimation({ glass = "text-cyan-200/70" }) {
+// `from` is where the corked bottle sits when the throw begins, `fromScale` its size.
+export default function ThrowAnimation({ glass = "text-cyan-200/70", from, fromScale = 1 }) {
   const reduce = useReducedMotion();
   const [size, setSize] = useState(null);
   const [splashed, setSplashed] = useState(false);
@@ -19,7 +20,7 @@ export default function ThrowAnimation({ glass = "text-cyan-200/70" }) {
   if (!size || reduce || typeof document === "undefined") return null;
 
   const { w, h } = size;
-  const start = { x: w * 0.5, y: h * 0.62 };
+  const start = from || { x: w * 0.5, y: h * 0.62 };
   const peak = { x: w * 0.62, y: h * 0.22 };
   const land = { x: w * 0.74, y: h * 0.8 }; // on the waves
   const BW = 40, BH = 64; // bottle size
@@ -31,12 +32,12 @@ export default function ThrowAnimation({ glass = "text-cyan-200/70" }) {
           <motion.div
             key="flying"
             className="absolute left-0 top-0"
-            initial={{ x: start.x - BW / 2, y: start.y - BH / 2, rotate: -20, scale: 1 }}
+            initial={{ x: start.x - BW / 2, y: start.y - BH / 2, rotate: 0, scale: fromScale }}
             animate={{
               x: [start.x, peak.x, land.x].map((v) => v - BW / 2),
               y: [start.y, peak.y, land.y].map((v) => v - BH / 2),
-              rotate: [-20, 200, 430],
-              scale: [1, 0.9, 0.6],
+              rotate: [0, 200, 430],
+              scale: [fromScale, Math.max(0.9, fromScale * 0.75), 0.6],
             }}
             exit={{ opacity: 0, transition: { duration: 0.08 } }}
             transition={{ duration: 1.4, ease: "easeInOut", times: [0, 0.45, 1] }}
