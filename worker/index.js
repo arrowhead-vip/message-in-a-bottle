@@ -24,7 +24,6 @@ const SHORE_SIZE = 3;           // things on someone's shore at once
 const DAILY_ARRIVALS = 5;       // per device per day: 3, plus up to 2 more after letting go
 const BOTTLE_TTL_MS = 24 * 3600 * 1000;   // a cast bottle drifts for 24h, then is deleted
 const DELIVERY_TTL_MS = 26 * 3600 * 1000; // shore copies outlive any timezone's "today", then are deleted
-const MAX_SYSTEM_ITEMS = 3;     // app-written starter items a device can ever receive
 const MAX_STRIKES = 5;          // contact-info warnings before a device is banned for good
 const MAX_LENGTH = 500;         // characters per bottle
 const CASTS_PER_DAY = 10;       // casts per device per day (protects the free AI quota)
@@ -226,8 +225,8 @@ function toClient(d) {
   };
 }
 
-// Real people's bottles first. App-written starter items only fill gaps,
-// and each device gets at most MAX_SYSTEM_ITEMS of them, ever.
+// Real people's bottles first. App-written starter items fill whatever is left
+// (still within the 5 a day). A device sees every starter item once before any repeats.
 async function pickArrivals(env, device, now, slots) {
   const cutoff = now - BOTTLE_TTL_MS;
   const holdMs = Math.max(0, Number(env.HOLD_HOURS || 0)) * 3600 * 1000;
@@ -242,18 +241,22 @@ async function pickArrivals(env, device, now, slots) {
   const left = slots - real.length;
   if (left <= 0) return real;
 
-  const systemSoFar = await env.DB.prepare(
-    "SELECT COUNT(*) AS n FROM system_seen WHERE device = ?"
-  ).bind(device).first("n");
-  const allowance = Math.min(left, MAX_SYSTEM_ITEMS - systemSoFar);
-  if (allowance <= 0) return real;
+  const unseen = () =>
+    env.DB.prepare(
+      `SELECT id, message, mood, created_at, source, creature FROM bottles
+        WHERE source = 'system' AND status = 'floating'
+          AND id NOT IN (SELECT bottle_id FROM system_seen WHERE device = ?)
+          AND id NOT IN (SELECT bottle_id FROM deliveries WHERE receiver_device = ?)
+        ORDER BY RANDOM() LIMIT ?`
+    ).bind(device, device, left).all();
 
-  const { results: system } = await env.DB.prepare(
-    `SELECT id, message, mood, created_at, source, creature FROM bottles
-      WHERE source = 'system' AND status = 'floating'
-        AND id NOT IN (SELECT bottle_id FROM system_seen WHERE device = ?)
-      ORDER BY RANDOM() LIMIT ?`
-  ).bind(device, allowance).all();
+  let { results: system } = await unseen();
+  if (system.length < left) {
+    // Seen them all: start the cycle again (anything still on the shore stays excluded).
+    await env.DB.prepare("DELETE FROM system_seen WHERE device = ?").bind(device).run();
+    const more = (await unseen()).results.filter((b) => !system.some((x) => x.id === b.id));
+    system = [...system, ...more].slice(0, left);
+  }
   return [...real, ...system];
 }
 
