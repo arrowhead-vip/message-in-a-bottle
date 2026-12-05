@@ -3,9 +3,9 @@ import { createPortal } from "react-dom";
 import { motion, AnimatePresence, useReducedMotion } from "framer-motion";
 import Bottle from "@/components/Bottle";
 
-// Plays across the whole app background: the bottle is thrown in an arc from
-// the middle of the screen, splashes into the sea at the bottom (drawn by
-// OceanBackground), then bobs along the water and drifts off the edge.
+// The throw, over the whole screen: the sealed bottle tilts back to wind up,
+// launches in a big spinning arc (leaving a dashed trail), splashes into the
+// sea at the bottom, then bobs along the water and drifts off the edge.
 // Rendered in a portal so parent transforms don't trap it inside the page.
 // `from` is where the corked bottle sits when the throw begins, `fromScale` its size.
 export default function ThrowAnimation({ glass = "text-cyan-200/70", from, fromScale = 1 }) {
@@ -21,26 +21,45 @@ export default function ThrowAnimation({ glass = "text-cyan-200/70", from, fromS
 
   const { w, h } = size;
   const start = from || { x: w * 0.5, y: h * 0.62 };
-  const peak = { x: w * 0.62, y: h * 0.22 };
-  const land = { x: w * 0.74, y: h * 0.8 }; // on the waves
+  const peak = { x: w * 0.6, y: h * 0.12 };
+  const land = { x: w * 0.78, y: h * 0.82 }; // on the waves
+  const windup = { x: start.x - 18, y: start.y + 14 };
   const BW = 40, BH = 64; // bottle size
+  // the arc the bottle flies along, drawn as a fading dashed trail
+  const arc = `M${start.x},${start.y} Q${(peak.x * 2 - (start.x + land.x) / 2).toFixed(0)},${(peak.y * 2 - (start.y + land.y) / 2).toFixed(0)} ${land.x},${land.y}`;
 
   return createPortal(
-    <div className="fixed inset-0 -z-[5] pointer-events-none overflow-hidden" aria-hidden="true">
+    <div className="fixed inset-0 z-30 pointer-events-none overflow-hidden" aria-hidden="true">
+      {/* dashed trail following the throw */}
+      <svg className="absolute left-0 top-0" width={w} height={h}>
+        <motion.path
+          d={arc}
+          fill="none"
+          stroke="rgba(165,243,252,0.55)"
+          strokeWidth="1.4"
+          strokeDasharray="3 7"
+          strokeLinecap="round"
+          initial={{ pathLength: 0, opacity: 0 }}
+          animate={{ pathLength: [0, 0, 1], opacity: [0, 0.9, 0] }}
+          transition={{ duration: 2.4, times: [0, 0.2, 1], ease: "easeOut", delay: 0.05 }}
+        />
+      </svg>
+
       <AnimatePresence>
         {!splashed && (
           <motion.div
             key="flying"
             className="absolute left-0 top-0"
             initial={{ x: start.x - BW / 2, y: start.y - BH / 2, rotate: 0, scale: fromScale }}
+            // wind up (tilt back), launch, spin over the top, drop into the sea
             animate={{
-              x: [start.x, peak.x, land.x].map((v) => v - BW / 2),
-              y: [start.y, peak.y, land.y].map((v) => v - BH / 2),
-              rotate: [0, 200, 430],
-              scale: [fromScale, Math.max(0.9, fromScale * 0.75), 0.6],
+              x: [start.x, windup.x, peak.x, land.x].map((v) => v - BW / 2),
+              y: [start.y, windup.y, peak.y, land.y].map((v) => v - BH / 2),
+              rotate: [0, -35, 240, 470],
+              scale: [fromScale, fromScale * 1.04, Math.max(1, fromScale * 0.8), 0.6],
             }}
             exit={{ opacity: 0, transition: { duration: 0.08 } }}
-            transition={{ duration: 1.4, ease: "easeInOut", times: [0, 0.45, 1] }}
+            transition={{ duration: 1.9, ease: ["easeOut", "easeOut", "easeIn"], times: [0, 0.2, 0.6, 1] }}
             onAnimationComplete={() => setSplashed(true)}
           >
             <Bottle className="w-10 h-16" glass={glass} />
@@ -52,7 +71,7 @@ export default function ThrowAnimation({ glass = "text-cyan-200/70", from, fromS
         <>
           {/* splash: line rings and spray on the water */}
           <svg className="absolute left-0 top-0" width={w} height={h}>
-            {[0, 0.3].map((delay) => (
+            {[0, 0.25, 0.5].map((delay) => (
               <motion.ellipse
                 key={delay}
                 cx={land.x}
@@ -63,12 +82,12 @@ export default function ThrowAnimation({ glass = "text-cyan-200/70", from, fromS
                 stroke="rgba(207,250,254,0.7)"
                 strokeWidth="1.4"
                 initial={{ scale: 0.3, opacity: 0.9 }}
-                animate={{ scale: 3.2, opacity: 0 }}
+                animate={{ scale: 4.2, opacity: 0 }}
                 transition={{ duration: 1.6, delay, ease: "easeOut" }}
                 style={{ transformOrigin: `${land.x}px ${land.y + 10}px` }}
               />
             ))}
-            {[-16, -6, 6, 16].map((dx, i) => (
+            {[-22, -14, -6, 6, 14, 22].map((dx, i) => (
               <motion.line
                 key={dx}
                 x1={land.x}
@@ -79,7 +98,7 @@ export default function ThrowAnimation({ glass = "text-cyan-200/70", from, fromS
                 strokeWidth="1.4"
                 strokeLinecap="round"
                 initial={{ opacity: 1, x: 0, y: 0 }}
-                animate={{ opacity: 0, x: dx * 1.4, y: -18 - (i % 2) * 8 }}
+                animate={{ opacity: 0, x: dx * 1.6, y: -26 - (i % 3) * 10 }}
                 transition={{ duration: 0.7, ease: "easeOut" }}
               />
             ))}
