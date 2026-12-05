@@ -58,6 +58,7 @@ export default function Shore({ autoCheck = false }) {
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState(null);
   const [shoreSize, setShoreSize] = useState(3);
+  const [arrivalsLeft, setArrivalsLeft] = useState(5);
   const [canReceiveMore, setCanReceiveMore] = useState(true);
   const [hasLoaded, setHasLoaded] = useState(false);
   const [opened, setOpened] = useState(() => loadOpened());
@@ -73,6 +74,7 @@ export default function Shore({ autoCheck = false }) {
       setArriving(new Set(data.newIds || []));
       setBottles(list);
       setShoreSize(data.shoreSize || 3);
+      setArrivalsLeft(Math.max(0, (data.dailyArrivals || 5) - (data.arrivalsToday || 0)));
       setCanReceiveMore(data.canReceiveMore !== false);
     } catch (err) {
       setError(err?.response?.data?.error || err?.message || "The tide is out. Try again later.");
@@ -147,14 +149,18 @@ export default function Shore({ autoCheck = false }) {
         )}
         {hasLoaded && !error && bottles.length > 0 && (
           <span className="text-xs text-cyan-200/40 uppercase tracking-widest">
-            {unopened > 0 ? `${unopened} unopened · tap to read` : "Tap to read again · let one go to make room"}
+            {unopened > 0
+              ? `${unopened} unopened · tap to read`
+              : arrivalsLeft > 0
+                ? `Let one go and the tide brings another · ${arrivalsLeft} left today`
+                : "That's all for today · the shore clears at midnight"}
           </span>
         )}
         {hasLoaded && !error && bottles.length === 0 && !loading && (
           <span className="text-sm text-cyan-200/40">
             {canReceiveMore
               ? "The tide hasn't brought anything yet. Check back later."
-              : "That's all the ocean has for you today. Come back tomorrow."}
+              : "That's all the ocean has for you today. The shore clears at midnight."}
           </span>
         )}
       </div>
@@ -378,7 +384,7 @@ export function ReadingNote({ bottle, onClose, onLetGo }) {
                 onClick={onClose}
                 className="text-sm text-[#5b4d36]/80 rounded-full px-4 py-1.5 hover:bg-[#5b4d36]/10 transition-colors"
               >
-                Keep it
+                Close
               </button>
               <button
                 type="button"

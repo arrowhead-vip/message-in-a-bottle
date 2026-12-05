@@ -26,7 +26,12 @@ async function post(path, body = {}) {
   try {
     res = await fetch(path, {
       method: "POST",
-      headers: { "content-type": "application/json", "x-device-id": getDeviceId() },
+      headers: {
+        "content-type": "application/json",
+        "x-device-id": getDeviceId(),
+        // so "today" and midnight follow the person's own clock
+        "x-tz-offset": String(new Date().getTimezoneOffset()),
+      },
       body: JSON.stringify(body),
     });
   } catch {

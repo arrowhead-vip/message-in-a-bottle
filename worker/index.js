@@ -2,13 +2,16 @@
 // Replaces the Base44 backend functions throwBottle and receiveBottles.
 //
 //   POST /api/cast               { message, mood }  cast a bottle into the ocean
-//   POST /api/shore                                 see your shore; empty spots fill up
-//   POST /api/letgo              { id }             let a bottle go (a new one can wash up)
+//   POST /api/shore                                 see today's shore; empty spots fill up
+//   POST /api/letgo              { id }             let a bottle go (another may wash up)
 //   POST /api/notify/key                            public key for push subscriptions
 //   POST /api/notify/subscribe   { endpoint }       turn notifications on
 //   POST /api/notify/unsubscribe                    turn notifications off
-//   cron (hourly)                                   notify people with room on their shore;
-//                                                   once a day, delete expired bottles for good
+//   cron (hourly)                                   delete old messages for good, then notify
+//                                                   people whose shore has room
+//
+// Days follow each person's own midnight: the browser sends X-Tz-Offset
+// (minutes, from getTimezoneOffset). After midnight the shore starts empty.
 //
 // Every request carries an X-Device-Id header: a random ID the browser keeps.
 // Bans and limits follow the device, so people who share a mobile-network IP
@@ -18,7 +21,9 @@ import { getClientIP, regexModerate, llmModerate } from "./moderation.js";
 import { getVapid, isValidEndpoint, sendPush } from "./push.js";
 
 const SHORE_SIZE = 3;           // things on someone's shore at once
-const DAILY_ARRIVALS = 9;       // max new arrivals per device per day (3 + 6 replacements)
+const DAILY_ARRIVALS = 5;       // per device per day: 3, plus up to 2 more after letting go
+const BOTTLE_TTL_MS = 24 * 3600 * 1000;   // a cast bottle drifts for 24h, then is deleted
+const DELIVERY_TTL_MS = 26 * 3600 * 1000; // shore copies outlive any timezone's "today", then are deleted
 const MAX_SYSTEM_ITEMS = 3;     // app-written starter items a device can ever receive
 const MAX_STRIKES = 5;          // contact-info warnings before a device is banned for good
 const MAX_LENGTH = 500;         // characters per bottle
@@ -60,13 +65,20 @@ export default {
 
   async scheduled(event, env, ctx) {
     const now = event.scheduledTime || Date.now();
-    if (new Date(now).getUTCHours() === 19) await cleanup(env, now); // 3 AM Philippine time
+    await cleanup(env, now);
     await notifyShores(env, now);
   },
 };
 
-function ttlMs(env) {
-  return Math.max(1, Number(env.BOTTLE_TTL_DAYS || 7)) * DAY_MS;
+// The start of "today" (local midnight) for someone whose clock is tzOffset minutes behind UTC.
+function startOfLocalDay(now, tzOffset = 0) {
+  const shifted = now - tzOffset * 60000;
+  return shifted - (((shifted % DAY_MS) + DAY_MS) % DAY_MS) + tzOffset * 60000;
+}
+
+function getTzOffset(request) {
+  const n = Math.round(Number(request.headers.get("x-tz-offset")));
+  return Number.isFinite(n) && Math.abs(n) <= 840 ? n : 0;
 }
 
 // ---------------------------------------------------------------- cast
@@ -97,7 +109,7 @@ async function cast(request, env) {
 
   const castsToday = await env.DB.prepare(
     "SELECT COUNT(*) AS n FROM bottles WHERE sender_device = ? AND created_at >= ?"
-  ).bind(device, startOfUtcDay(now)).first("n");
+  ).bind(device, startOfLocalDay(now, getTzOffset(request))).first("n");
   if (castsToday >= CASTS_PER_DAY) {
     return json({ error: "You've cast enough bottles for today. The ocean will be here tomorrow." }, 429);
   }
@@ -148,9 +160,8 @@ async function shore(request, env) {
     return json({ error: "This device has been banned." }, 403);
   }
 
-  const dayStart = startOfUtcDay(now);
-  const cutoff = now - ttlMs(env);
-  const onShore = await shoreRows(env, device, cutoff);
+  const dayStart = startOfLocalDay(now, getTzOffset(request));
+  const onShore = await shoreRows(env, device, dayStart);
   const arrivalsToday = await env.DB.prepare(
     "SELECT COUNT(*) AS n FROM deliveries WHERE receiver_device = ? AND created_at >= ?"
   ).bind(device, dayStart).first("n");
@@ -158,7 +169,7 @@ async function shore(request, env) {
   const slots = Math.min(SHORE_SIZE - onShore.length, DAILY_ARRIVALS - arrivalsToday);
   let newIds = [];
   if (slots > 0) {
-    const picked = await pickArrivals(env, device, now, cutoff, slots);
+    const picked = await pickArrivals(env, device, now, slots);
     if (picked.length > 0) {
       const insert = env.DB.prepare(
         `INSERT OR IGNORE INTO deliveries
@@ -172,11 +183,16 @@ async function shore(request, env) {
             b.source || "user", b.creature || null, now)
         )
       );
+      const sys = picked.filter((b) => b.source === "system");
+      if (sys.length) {
+        const seen = env.DB.prepare("INSERT OR IGNORE INTO system_seen (device, bottle_id) VALUES (?, ?)");
+        await env.DB.batch(sys.map((b) => seen.bind(device, b.id)));
+      }
       newIds = picked.map((b) => b.id);
     }
   }
 
-  const rows = newIds.length ? await shoreRows(env, device, cutoff) : onShore;
+  const rows = newIds.length ? await shoreRows(env, device, dayStart) : onShore;
   const arrivals = arrivalsToday + newIds.length;
   return json({
     bottles: rows.map(toClient),
@@ -188,15 +204,14 @@ async function shore(request, env) {
   });
 }
 
-// What's on the shore: delivered, not let go, not expired.
-async function shoreRows(env, device, cutoff) {
+// What's on the shore: washed up today (since local midnight) and not let go.
+async function shoreRows(env, device, dayStart) {
   const { results } = await env.DB.prepare(
     `SELECT bottle_id, bottle_message, bottle_mood, bottle_cast_at, bottle_source, bottle_creature, created_at
        FROM deliveries
-      WHERE receiver_device = ? AND dismissed_at IS NULL
-        AND (bottle_source = 'system' OR bottle_cast_at >= ?)
+      WHERE receiver_device = ? AND dismissed_at IS NULL AND created_at >= ?
       ORDER BY created_at ASC LIMIT ?`
-  ).bind(device, cutoff, SHORE_SIZE).all();
+  ).bind(device, dayStart, SHORE_SIZE).all();
   return results;
 }
 
@@ -213,7 +228,8 @@ function toClient(d) {
 
 // Real people's bottles first. App-written starter items only fill gaps,
 // and each device gets at most MAX_SYSTEM_ITEMS of them, ever.
-async function pickArrivals(env, device, now, cutoff, slots) {
+async function pickArrivals(env, device, now, slots) {
+  const cutoff = now - BOTTLE_TTL_MS;
   const holdMs = Math.max(0, Number(env.HOLD_HOURS || 0)) * 3600 * 1000;
   const { results: real } = await env.DB.prepare(
     `SELECT id, message, mood, created_at, source, creature FROM bottles
@@ -227,7 +243,7 @@ async function pickArrivals(env, device, now, cutoff, slots) {
   if (left <= 0) return real;
 
   const systemSoFar = await env.DB.prepare(
-    "SELECT COUNT(*) AS n FROM deliveries WHERE receiver_device = ? AND bottle_source = 'system'"
+    "SELECT COUNT(*) AS n FROM system_seen WHERE device = ?"
   ).bind(device).first("n");
   const allowance = Math.min(left, MAX_SYSTEM_ITEMS - systemSoFar);
   if (allowance <= 0) return real;
@@ -235,7 +251,7 @@ async function pickArrivals(env, device, now, cutoff, slots) {
   const { results: system } = await env.DB.prepare(
     `SELECT id, message, mood, created_at, source, creature FROM bottles
       WHERE source = 'system' AND status = 'floating'
-        AND id NOT IN (SELECT bottle_id FROM deliveries WHERE receiver_device = ?)
+        AND id NOT IN (SELECT bottle_id FROM system_seen WHERE device = ?)
       ORDER BY RANDOM() LIMIT ?`
   ).bind(device, allowance).all();
   return [...real, ...system];
@@ -274,9 +290,9 @@ async function subscribe(request, env) {
   }
   if (!isValidEndpoint(body?.endpoint)) return json({ error: "This browser's notifications aren't supported." }, 400);
   await env.DB.prepare(
-    `INSERT INTO push_subs (device, endpoint, created_at) VALUES (?, ?, ?)
-     ON CONFLICT (device) DO UPDATE SET endpoint = excluded.endpoint`
-  ).bind(device, body.endpoint, Date.now()).run();
+    `INSERT INTO push_subs (device, endpoint, created_at, tz_offset) VALUES (?, ?, ?, ?)
+     ON CONFLICT (device) DO UPDATE SET endpoint = excluded.endpoint, tz_offset = excluded.tz_offset`
+  ).bind(device, body.endpoint, Date.now(), getTzOffset(request)).run();
   return json({ ok: true });
 }
 
@@ -290,10 +306,9 @@ async function unsubscribe(request, env) {
 // Tell people "something washed up" only when it's true: their shore has room,
 // they haven't hit today's arrivals, and there's a bottle they haven't seen.
 async function notifyShores(env, now) {
-  const cutoff = now - ttlMs(env);
-  const dayStart = startOfUtcDay(now);
+  const cutoff = now - BOTTLE_TTL_MS;
   const { results: subs } = await env.DB.prepare(
-    `SELECT device, endpoint FROM push_subs
+    `SELECT device, endpoint, tz_offset FROM push_subs
       WHERE last_sent_at IS NULL OR last_sent_at < ?
       ORDER BY COALESCE(last_sent_at, 0) ASC LIMIT ?`
   ).bind(now - PUSH_GAP_MS, PUSH_PER_RUN).all();
@@ -302,7 +317,8 @@ async function notifyShores(env, now) {
   const vapid = await getVapid(env);
   const subject = env.VAPID_SUBJECT || "https://bottle.alphaca.app";
   for (const sub of subs) {
-    const onShore = (await shoreRows(env, sub.device, cutoff)).length;
+    const dayStart = startOfLocalDay(now, sub.tz_offset || 0);
+    const onShore = (await shoreRows(env, sub.device, dayStart)).length;
     const arrivals = await env.DB.prepare(
       "SELECT COUNT(*) AS n FROM deliveries WHERE receiver_device = ? AND created_at >= ?"
     ).bind(sub.device, dayStart).first("n");
@@ -332,16 +348,12 @@ async function notifyShores(env, now) {
 
 // ---------------------------------------------------------------- expiry
 
-// Bottles older than BOTTLE_TTL_DAYS are deleted for good, together with every
-// copy delivered to a shore. Starter items never expire.
+// No old messages are kept: cast bottles are deleted after 24 hours, and the
+// copies on people's shores once their day is over. Starter items stay.
 export async function cleanup(env, now = Date.now()) {
-  const cutoff = now - ttlMs(env);
   await env.DB.batch([
-    env.DB.prepare(
-      "DELETE FROM deliveries WHERE bottle_id IN (SELECT id FROM bottles WHERE source = 'user' AND created_at < ?)"
-    ).bind(cutoff),
-    env.DB.prepare("DELETE FROM deliveries WHERE bottle_source = 'user' AND bottle_cast_at < ?").bind(cutoff),
-    env.DB.prepare("DELETE FROM bottles WHERE source = 'user' AND created_at < ?").bind(cutoff),
+    env.DB.prepare("DELETE FROM bottles WHERE source = 'user' AND created_at < ?").bind(now - BOTTLE_TTL_MS),
+    env.DB.prepare("DELETE FROM deliveries WHERE created_at < ?").bind(now - DELIVERY_TTL_MS),
   ]);
 }
 
@@ -424,11 +436,6 @@ function contactViolationResponse(strike) {
 function getDevice(request) {
   const id = (request.headers.get("x-device-id") || "").trim();
   return DEVICE_ID.test(id) ? id.toLowerCase() : null;
-}
-
-function startOfUtcDay(now) {
-  const d = new Date(now);
-  return Date.UTC(d.getUTCFullYear(), d.getUTCMonth(), d.getUTCDate());
 }
 
 function json(data, status = 200) {
