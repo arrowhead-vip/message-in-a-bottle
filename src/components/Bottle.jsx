@@ -13,7 +13,7 @@ export default function Bottle({ className = "", corked = true, note = true, gla
       aria-hidden="true"
     >
       {corked && <path d="M28 7V2h8v5" />}
-      <path d="M26 8h12v9l4 8v55a8 8 0 01-8 8H30a8 8 0 01-8-8V25l4-8V8z" fill="currentColor" fillOpacity="0.06" />
+      <path d="M26 8h12v9l4 8v55a8 8 0 01-8 8H30a8 8 0 01-8-8V25l4-8V8z" />
       <path d="M27 32v40" strokeOpacity="0.45" />
       {/* rolled note inside */}
       {note && (

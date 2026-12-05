@@ -223,7 +223,7 @@ export function Beach({ bottles, arriving = new Set(), slots = {}, opened, onOpe
   const vw = typeof window !== "undefined" ? window.innerWidth : 400;
 
   return (
-    <div className="relative h-56 w-full">
+    <div className="relative h-56 w-full mt-14">
       {/* the shoreline, full screen width */}
       <Shoreline
         className="absolute h-[120px]"

@@ -31,14 +31,14 @@ const STAR = starPath();
 const SHAPES = {
   starfish: (
     <>
-      <path d={STAR} fill="currentColor" fillOpacity="0.08" />
+      <path d={STAR} />
       <circle cx="32" cy="33" r="2" />
       <path d="M32 26v-8M38 31l7-3M36 39l5 7M28 39l-5 7M26 31l-7-3" strokeOpacity="0.45" strokeDasharray="1 3" />
     </>
   ),
   shell: (
     <>
-      <path d="M32 54 L9 27 Q32 2 55 27 Z" fill="currentColor" fillOpacity="0.08" />
+      <path d="M32 54 L9 27 Q32 2 55 27 Z" />
       <path d="M32 54 L17 18 M32 54 L25 11 M32 54 L32 9 M32 54 L39 11 M32 54 L47 18" strokeOpacity="0.6" />
       <path d="M26 54h12l-2 5h-8z" />
     </>
@@ -54,21 +54,21 @@ const SHAPES = {
   hermit: (
     <>
       {/* spiral shell */}
-      <path d="M40 46 C26 48 20 36 26 26 C32 16 48 18 50 30 C52 40 42 44 37 38 C33 33 37 27 42 29" fill="currentColor" fillOpacity="0.08" />
+      <path d="M40 46 C26 48 20 36 26 26 C32 16 48 18 50 30 C52 40 42 44 37 38 C33 33 37 27 42 29" />
       {/* crab peeking out */}
       <path d="M24 44 q-6 2 -10 -1 M14 43 q-4 -5 1 -8 q4 2 2 6" />
       <path d="M22 36 l-3 -7 M26 35 l0 -7" />
-      <circle cx="19" cy="28" r="1.6" fill="currentColor" />
-      <circle cx="26" cy="27" r="1.6" fill="currentColor" />
+      <circle cx="19" cy="28" r="1.6" />
+      <circle cx="26" cy="27" r="1.6" />
       <path d="M27 47 l-4 7 M33 48 l-1 8 M39 47 l3 7" />
     </>
   ),
   crab: (
     <>
-      <ellipse cx="32" cy="38" rx="14" ry="9" fill="currentColor" fillOpacity="0.08" />
+      <ellipse cx="32" cy="38" rx="14" ry="9" />
       <path d="M27 30 l-2 -8 M37 30 l2 -8" />
-      <circle cx="25" cy="21" r="1.8" fill="currentColor" />
-      <circle cx="39" cy="21" r="1.8" fill="currentColor" />
+      <circle cx="25" cy="21" r="1.8" />
+      <circle cx="39" cy="21" r="1.8" />
       {/* claws */}
       <path d="M19 34 C11 31 8 24 12 19 C14 23 17 23 18 20 C21 25 20 30 19 34" />
       <path d="M45 34 C53 31 56 24 52 19 C50 23 47 23 46 20 C43 25 44 30 45 34" />

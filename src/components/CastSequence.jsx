@@ -5,37 +5,40 @@ import Bottle from "@/components/Bottle";
 import ThrowAnimation from "@/components/ThrowAnimation";
 
 // The whole cast, no hands:
-//   1. the letter (with the person's words) appears
+//   1. a blank letter appears (outline only, like every animation here)
 //   2. it folds in thirds: bottom up, then top down
 //   3. it rolls into a little scroll
 //   4. the scroll slides into an open bottle, the cork goes in
 //   5. the bottle is thrown across the screen into the sea (ThrowAnimation)
 // Calls onThrown once the bottle is in the air, so the page can show its text.
 
-const PAPER = "#efe6cf";
-const PAPER_BACK = "#e2d5b4";
+const LINE = "rgba(165,243,252,0.75)"; // brand cyan
 const LW = 170; // letter width
 const LH = 216; // letter height (3 panels of 72)
 const PANEL = LH / 3;
 const BOTTLE_SCALE = 1.6; // bottle drawn 40x64, shown at 64x102 while being filled
 const T = 3.6; // seconds for fold + roll + tuck
 
-function LetterFace({ text }) {
-  return (
-    <div className="absolute inset-0 px-4 pt-4" style={{ background: PAPER, boxShadow: "0 6px 18px rgba(0,0,0,0.25)" }}>
-      <div
-        className="absolute inset-x-4 top-4 bottom-4"
-        style={{ backgroundImage: "repeating-linear-gradient(to bottom, transparent 0 15px, rgba(91,77,54,0.16) 15px 16px)" }}
-      />
-      <p className="relative font-display text-[12px] leading-[16px] text-[#3b3226] break-words line-clamp-[12]">
-        {text}
-      </p>
-    </div>
-  );
+// Outline-only paper: just its edge (no writing), drawn per panel so the fold shows.
+function PanelOutline({ index, back = false }) {
+  const isTop = index === 0;
+  const isBottom = index === 2;
+  // each third draws its own sides; the top third has the top edge, the bottom third the bottom edge
+  const edges = {
+    borderLeft: `1.5px solid ${LINE}`,
+    borderRight: `1.5px solid ${LINE}`,
+    borderTop: isTop || back ? `1.5px solid ${LINE}` : "none",
+    borderBottom: isBottom || back ? `1.5px solid ${LINE}` : "none",
+    borderTopLeftRadius: isTop ? 4 : 0,
+    borderTopRightRadius: isTop ? 4 : 0,
+    borderBottomLeftRadius: isBottom ? 4 : 0,
+    borderBottomRightRadius: isBottom ? 4 : 0,
+  };
+  return <div className="absolute inset-0" style={{ ...edges, opacity: back ? 0.55 : 1 }} />;
 }
 
 // One third of the letter. It shows its slice of the face, and a plain back for when it folds over.
-function Panel({ index, text, fold }) {
+function Panel({ index, fold }) {
   const isTop = index === 0;
   const isBottom = index === 2;
   return (
@@ -52,20 +55,17 @@ function Panel({ index, text, fold }) {
       animate={fold ? { rotateX: isTop ? -178 : isBottom ? 178 : 0 } : { rotateX: 0 }}
       transition={{ duration: 0.55, ease: "easeInOut", delay: isTop ? 0.65 : 0 }}
     >
-      <div className="absolute inset-0 overflow-hidden" style={{ backfaceVisibility: "hidden" }}>
-        <div className="absolute left-0" style={{ top: -index * PANEL, width: LW, height: LH }}>
-          <LetterFace text={text} />
-        </div>
+      <div className="absolute inset-0" style={{ backfaceVisibility: "hidden" }}>
+        <PanelOutline index={index} />
       </div>
-      <div
-        className="absolute inset-0"
-        style={{ background: PAPER_BACK, transform: "rotateX(180deg)", backfaceVisibility: "hidden" }}
-      />
+      <div className="absolute inset-0" style={{ transform: "rotateX(180deg)", backfaceVisibility: "hidden" }}>
+        <PanelOutline index={index} back />
+      </div>
     </motion.div>
   );
 }
 
-export default function CastSequence({ text = "", glass, onThrown }) {
+export default function CastSequence({ glass, onThrown }) {
   const reduce = useReducedMotion();
   const [size, setSize] = useState(null);
   const [step, setStep] = useState("letter"); // letter → fold → tuck → corked → throw
@@ -99,8 +99,6 @@ export default function CastSequence({ text = "", glass, onThrown }) {
 
   if (step === "throw") return <ThrowAnimation glass={glass} from={bottle} fromScale={BOTTLE_SCALE} />;
 
-  const short = text.length > 180 ? text.slice(0, 177) + "…" : text;
-
   return createPortal(
     <div className="fixed inset-0 z-30 pointer-events-none" aria-hidden="true">
       {/* the letter: folds, rolls, then slides into the bottle */}
@@ -119,7 +117,7 @@ export default function CastSequence({ text = "", glass, onThrown }) {
       >
         <div className="absolute inset-0" style={{ transformStyle: "preserve-3d" }}>
           {[0, 1, 2].map((i) => (
-            <Panel key={i} index={i} text={short} fold={step !== "letter"} />
+            <Panel key={i} index={i} fold={step !== "letter"} />
           ))}
         </div>
       </motion.div>
@@ -146,7 +144,7 @@ export default function CastSequence({ text = "", glass, onThrown }) {
           // the cork, dropping in
           <motion.span
             className="absolute left-1/2 block rounded-sm"
-            style={{ width: 8, height: 7, marginLeft: -4, top: 0, background: "#b98b5e" }}
+            style={{ width: 8, height: 7, marginLeft: -4, top: 0, border: `1.3px solid ${LINE}` }}
             initial={{ y: -40, opacity: 0 }}
             animate={{ y: -2, opacity: 1 }}
             transition={{ duration: 0.4, delay: 0.05, ease: "easeIn" }}
