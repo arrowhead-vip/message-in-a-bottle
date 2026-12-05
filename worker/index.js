@@ -4,6 +4,7 @@
 //   POST /api/cast               { message, mood }  cast a bottle into the ocean
 //   POST /api/shore                                 see today's shore; empty spots fill up
 //   POST /api/letgo              { id }             let a bottle go (another may wash up)
+//   POST /api/region                                the country we detect (for local help lines)
 //   POST /api/notify/key                            public key for push subscriptions
 //   POST /api/notify/subscribe   { endpoint }       turn notifications on
 //   POST /api/notify/unsubscribe                    turn notifications off
@@ -47,6 +48,7 @@ export default {
           case "/api/cast": return await cast(request, env);
           case "/api/shore": return await shore(request, env);
           case "/api/letgo": return await letGo(request, env);
+          case "/api/region": return json({ country: getCountry(request) });
           case "/api/notify/key": return json({ publicKey: (await getVapid(env)).pub });
           case "/api/notify/subscribe": return await subscribe(request, env);
           case "/api/notify/unsubscribe": return await unsubscribe(request, env);
@@ -70,6 +72,13 @@ export default {
 };
 
 // The start of "today" (local midnight) for someone whose clock is tzOffset minutes behind UTC.
+// Two-letter country from the connection (Cloudflare adds it). No permission
+// needed, nothing stored; only used to suggest a local help line.
+function getCountry(request) {
+  const c = request.cf?.country || request.headers.get("cf-ipcountry") || "";
+  return /^[A-Z]{2}$/.test(c) ? c : null;
+}
+
 function startOfLocalDay(now, tzOffset = 0) {
   const shifted = now - tzOffset * 60000;
   return shifted - (((shifted % DAY_MS) + DAY_MS) % DAY_MS) + tzOffset * 60000;
@@ -120,7 +129,7 @@ async function cast(request, env) {
     return contactViolationResponse(strike);
   }
 
-  // Layer 2: AI — distorted/creative contact info and explicit content
+  // Layer 2: AI — distorted/creative contact info, explicit content, and self-harm risk
   let ai;
   try {
     ai = await llmModerate(message, env);
@@ -128,6 +137,18 @@ async function cast(request, env) {
     console.error("moderation failed", err);
     // Fail safe: if moderation is down, don't let the message through
     return json({ error: "The ocean is too stormy right now. Try again later." }, 503);
+  }
+
+  // Someone who may be thinking of hurting themselves: the cast looks normal to
+  // them, but the message is never stored or sent to anyone. The page gently
+  // shows a help line for their country instead. No warning, no strike.
+  if (ai.self_harm_risk) {
+    return json({
+      success: true,
+      message: "Your thought is adrift on the ocean now.",
+      care: true,
+      country: getCountry(request),
+    });
   }
 
   if (ai.has_contact_info) {

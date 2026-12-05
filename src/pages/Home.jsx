@@ -5,6 +5,8 @@ import CastBottle from "@/components/CastBottle";
 import Shore from "@/components/Shore";
 import NotifyToggle from "@/components/NotifyToggle";
 import SoundToggle from "@/components/SoundToggle";
+import SettingsPanel from "@/components/SettingsPanel";
+import AgeGate from "@/components/AgeGate";
 import { cn } from "@/lib/utils";
 
 // A notification tap opens /?view=shore
@@ -23,9 +25,11 @@ export default function Home() {
   return (
     <div className="min-h-screen relative flex flex-col">
       <OceanBackground />
+      <AgeGate />
       <div className="fixed top-3 right-3 z-40 flex items-start gap-2">
         <SoundToggle />
         <NotifyToggle />
+        <SettingsPanel />
       </div>
 
       {/* Header */}

@@ -5,6 +5,29 @@ import { Loader2, Send, AlertTriangle } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { cn } from "@/lib/utils";
 import CastSequence from "@/components/CastSequence";
+import CareCard from "@/components/CareCard";
+
+// The invitation above the text box changes each time, from light to heavy.
+const PROMPTS = [
+  "Write what weighs on you.",
+  "Say the thing you haven't said out loud.",
+  "What's on your mind tonight?",
+  "Share a small joy, a quiet worry, or a hope.",
+  "Tell the ocean something no one else knows.",
+  "Write the words you've been holding onto.",
+  "Something you're grateful for? Something you regret?",
+  "What would you tell a stranger if no one would ever know?",
+  "Let go of a thought that's been taking up space.",
+  "Write down a wish, big or small.",
+];
+
+function pickPrompt(previous) {
+  let next;
+  do {
+    next = PROMPTS[Math.floor(Math.random() * PROMPTS.length)];
+  } while (next === previous && PROMPTS.length > 1);
+  return next;
+}
 
 const MOODS = [
   { value: "good", label: "Bright", desc: "Sharing light", color: "bg-amber-400", ring: "ring-amber-400/50", text: "text-amber-300", glass: "text-amber-200/80" },
@@ -20,6 +43,8 @@ export default function CastBottle() {
   const [thrown, setThrown] = useState(false);
   const [error, setError] = useState(null);
   const [warning, setWarning] = useState(null);
+  const [care, setCare] = useState(null); // { country } when a gentle help line should show
+  const [prompt, setPrompt] = useState(pickPrompt);
 
   const handleCast = async () => {
     if (!message.trim() || loading) return;
@@ -35,6 +60,7 @@ export default function CastBottle() {
         setError(res.data.error);
       } else {
         setResult(res.data.message || "Your thought is adrift on the ocean now.");
+        setCare(res.data.care ? { country: res.data.country || null } : null);
       }
     } catch (err) {
       const data = err?.response?.data;
@@ -55,6 +81,8 @@ export default function CastBottle() {
     setThrown(false);
     setError(null);
     setWarning(null);
+    setCare(null);
+    setPrompt((p) => pickPrompt(p));
   };
 
   if (result) {
@@ -71,6 +99,11 @@ export default function CastBottle() {
           <p className="text-lg font-display text-cyan-50/90 leading-relaxed mb-8">
             {result}
           </p>
+          {care && (
+            <div className="mb-8 w-full">
+              <CareCard detected={care.country} delay={0.6} />
+            </div>
+          )}
           <Button
             onClick={reset}
             variant="outline"
@@ -94,7 +127,7 @@ export default function CastBottle() {
           Cast a thought
         </h2>
         <p className="text-sm text-cyan-200/50 leading-relaxed">
-          Write what weighs on you. Send it adrift. No one will know it was you.
+          {prompt} Send it adrift. No one will know it was you.
         </p>
       </div>
 

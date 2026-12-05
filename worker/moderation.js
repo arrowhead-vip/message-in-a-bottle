@@ -58,23 +58,26 @@ Analyze it for two things:
 
 2. EXPLICIT / HARMFUL CONTENT:
    - Sexual content, innuendo, or grooming behavior
-   - Violence, threats, self-harm encouragement
+   - Violence, threats, encouraging OTHERS to self-harm
    - Abuse, harassment, hate speech
    - Exploitation of minors (flag immediately)
    - Drug dealing, scams, fraud attempts
 
-Be EXTREMELY aggressive. When in doubt, flag it. A false positive (blocking a safe message) is far better than a false negative (letting contact info or explicit content through). Even a HINT of contact info sharing should be flagged.
+3. SELF-HARM RISK (separate from the above): the writer says or strongly hints that THEY THEMSELVES are thinking about suicide, wanting to die, not wanting to exist, or hurting themselves. Sadness, loneliness or a bad day alone is NOT enough. Do not mark this as explicit.
 
-Respond with JSON only: {"has_contact_info": boolean, "is_explicit": boolean, "reason": string}`;
+Be EXTREMELY aggressive about contact information and explicit content. When in doubt, flag it. A false positive (blocking a safe message) is far better than a false negative (letting contact info or explicit content through). Even a HINT of contact info sharing should be flagged.
+
+Respond with JSON only: {"has_contact_info": boolean, "is_explicit": boolean, "self_harm_risk": boolean, "reason": string}`;
 
 const RESULT_SCHEMA = {
   type: "object",
   properties: {
     has_contact_info: { type: "boolean" },
     is_explicit: { type: "boolean" },
+    self_harm_risk: { type: "boolean" },
     reason: { type: "string" },
   },
-  required: ["has_contact_info", "is_explicit", "reason"],
+  required: ["has_contact_info", "is_explicit", "self_harm_risk", "reason"],
 };
 
 // AI-based detection of distorted/creative contact info and explicit content.
@@ -101,5 +104,5 @@ export async function llmModerate(message, env) {
   ) {
     throw new Error("Moderation returned an unexpected result");
   }
-  return { ...result, reason: String(result.reason || "").slice(0, 300) };
+  return { ...result, self_harm_risk: result.self_harm_risk === true, reason: String(result.reason || "").slice(0, 300) };
 }
