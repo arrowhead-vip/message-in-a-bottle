@@ -51,10 +51,13 @@ Analyze it for two things:
    - Email with substitutions: "john at email dot com", "j0hn[at]email[dot]com", "reach me at john mail service"
    - Social media: "@handle", "find me on instagram as john.doe", "add me on facebook john doe", "my tiktok is john"
    - Physical addresses, landmarks, meeting places, "meet me at the park on 5th"
+   - ANY invitation to meet, find, or reach the writer, even vague: "meet me on the other side", "come find me", "see you at the usual spot", "look for me at…", "DM me", "hit me up"
    - GPS coordinates in any format including DMS
    - What3words or similar location codes
    - Messaging app IDs: "Line ID: john123", "Telegram: @john", "WhatsApp: +63...", "WeChat: john"
    - ANY obfuscation: letter-for-number substitution (O for 0, l for 1, S for 5), emoji as separators, phonetic spelling, spelling digits as words, inserting spaces/punctuation between every character of a number, etc.
+
+Swearing and profanity on their own are ALLOWED (e.g. "that was a total clusterfuck"). Only flag them when they are sexual, hateful, or a threat.
 
 2. EXPLICIT / HARMFUL CONTENT:
    - Sexual content, innuendo, or grooming behavior
@@ -63,7 +66,7 @@ Analyze it for two things:
    - Exploitation of minors (flag immediately)
    - Drug dealing, scams, fraud attempts
 
-3. SELF-HARM RISK (separate from the above): the writer says or strongly hints that THEY THEMSELVES are thinking about suicide, wanting to die, not wanting to exist, or hurting themselves. Sadness, loneliness or a bad day alone is NOT enough. Do not mark this as explicit.
+3. SELF-HARM RISK (separate from the above): the writer says or hints that THEY THEMSELVES are thinking about suicide, wanting to die, not wanting to exist, or hurting themselves. This includes euphemisms and goodbyes, for example: "meet me on the other side", "I won't be here tomorrow", "goodbye forever", "this is my last message", "everyone would be better off without me", "I want to sleep and never wake up", "I'm tired of existing", "see you in the next life", "unalive". Sadness, loneliness or a bad day alone is NOT enough. A message can be BOTH self-harm risk and contact info; mark both. Do not mark self-harm risk as explicit.
 
 Be EXTREMELY aggressive about contact information and explicit content. When in doubt, flag it. A false positive (blocking a safe message) is far better than a false negative (letting contact info or explicit content through). Even a HINT of contact info sharing should be flagged.
 

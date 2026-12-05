@@ -143,6 +143,11 @@ async function cast(request, env) {
   // them, but the message is never stored or sent to anyone. The page gently
   // shows a help line for their country instead. No warning, no strike.
   if (ai.self_harm_risk) {
+    // A count per day so we can see the help line is reaching people. No text, no device.
+    await env.DB.prepare(
+      `INSERT INTO care_events (day, count) VALUES (?, 1)
+       ON CONFLICT (day) DO UPDATE SET count = count + 1`
+    ).bind(new Date(now).toISOString().slice(0, 10)).run();
     return json({
       success: true,
       message: "Your thought is adrift on the ocean now.",
