@@ -1,7 +1,7 @@
 import { api } from "@/lib/api";
 import { useState, useCallback } from "react";
 import { motion, AnimatePresence } from "framer-motion";
-import { Loader2, Waves } from "lucide-react";
+import { Loader2, Waves, Sparkles } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { cn } from "@/lib/utils";
 
@@ -86,16 +86,35 @@ export default function Shore() {
               animate={{ opacity: 1, y: 0, rotate: 0 }}
               exit={{ opacity: 0, y: -20 }}
               transition={{ delay: i * 0.1, duration: 0.5 }}
-              className="mb-4 rounded-2xl bg-white/5 backdrop-blur-xl border border-white/10 p-5 shadow-xl"
+              className={cn(
+                "mb-4 rounded-2xl backdrop-blur-xl border p-5 shadow-xl",
+                bottle.system
+                  ? "bg-cyan-400/[0.03] border-dashed border-cyan-200/15"
+                  : "bg-white/5 border-white/10"
+              )}
             >
-              <div className="flex items-center gap-2 mb-3">
-                <span className={cn("w-1.5 h-1.5 rounded-full", mood.dot)} />
-                <span className={cn("text-xs", mood.text)}>{mood.label}</span>
-                <span className="text-xs text-cyan-200/25 ml-auto">
-                  {timeAgo(bottle.created_date)}
-                </span>
-              </div>
-              <p className="text-cyan-50/80 leading-relaxed font-body text-[15px]">
+              {bottle.system ? (
+                <div className="flex items-center gap-2 mb-3">
+                  <Sparkles className="w-3.5 h-3.5 text-cyan-200/50" />
+                  <span className="text-xs text-cyan-200/60">
+                    Starter bottle · written by the app, not a person
+                  </span>
+                </div>
+              ) : (
+                <div className="flex items-center gap-2 mb-3">
+                  <span className={cn("w-1.5 h-1.5 rounded-full", mood.dot)} />
+                  <span className={cn("text-xs", mood.text)}>{mood.label}</span>
+                  <span className="text-xs text-cyan-200/25 ml-auto">
+                    {timeAgo(bottle.created_date)}
+                  </span>
+                </div>
+              )}
+              <p
+                className={cn(
+                  "leading-relaxed font-body text-[15px]",
+                  bottle.system ? "text-cyan-50/60 italic" : "text-cyan-50/80"
+                )}
+              >
                 {bottle.message}
               </p>
             </motion.div>

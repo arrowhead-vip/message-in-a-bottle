@@ -129,29 +129,33 @@ async function shore(request, env) {
   if (slotsLeft > 0) {
     // Bottles must drift for HOLD_HOURS before they can wash up (0 = off, as in Base44).
     const holdMs = Math.max(0, Number(env.HOLD_HOURS || 0)) * 3600 * 1000;
+    // Real people's bottles first; app-written starter bottles only fill the gaps.
+    // Starter bottles skip the hold so a new ocean is never empty.
     const { results: picked } = await env.DB.prepare(
-      `SELECT id, message, mood, created_at FROM bottles
+      `SELECT id, message, mood, created_at, source FROM bottles
         WHERE status = 'floating' AND moderation_flag = 'clean'
-          AND sender_device != ? AND created_at <= ?
+          AND sender_device != ? AND (created_at <= ? OR source = 'system')
           AND id NOT IN (SELECT bottle_id FROM deliveries WHERE receiver_device = ?)
-        ORDER BY RANDOM() LIMIT ?`
+        ORDER BY (source = 'system'), RANDOM() LIMIT ?`
     ).bind(device, now - holdMs, device, slotsLeft).all();
 
     if (picked.length > 0) {
       const insert = env.DB.prepare(
         `INSERT OR IGNORE INTO deliveries
-           (id, bottle_id, receiver_device, receiver_ip, bottle_message, bottle_mood, bottle_cast_at, created_at)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?)`
+           (id, bottle_id, receiver_device, receiver_ip, bottle_message, bottle_mood, bottle_cast_at, bottle_source, created_at)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`
       );
       await env.DB.batch(
-        picked.map((b) => insert.bind(crypto.randomUUID(), b.id, device, ip, b.message, b.mood || "neutral", b.created_at, now))
+        picked.map((b) =>
+          insert.bind(crypto.randomUUID(), b.id, device, ip, b.message, b.mood || "neutral", b.created_at, b.source || "user", now)
+        )
       );
       delivered = picked.length;
     }
   }
 
   const { results: rows } = await env.DB.prepare(
-    `SELECT bottle_id, bottle_message, bottle_mood, bottle_cast_at FROM deliveries
+    `SELECT bottle_id, bottle_message, bottle_mood, bottle_cast_at, bottle_source FROM deliveries
       WHERE receiver_device = ? ORDER BY created_at DESC, bottle_cast_at DESC LIMIT 50`
   ).bind(device).all();
 
@@ -162,6 +166,7 @@ async function shore(request, env) {
       message: d.bottle_message,
       mood: d.bottle_mood || "neutral",
       created_date: new Date(d.bottle_cast_at).toISOString(),
+      system: d.bottle_source === "system",
     })),
     dailyLimit: DAILY_LIMIT,
     receivedToday: total,

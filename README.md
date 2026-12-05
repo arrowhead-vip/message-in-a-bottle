@@ -17,6 +17,7 @@ Moved off Base44 onto Cloudflare's free tier:
 - **Moderation:** regex first (emails, phones, URLs, handles, coordinates, what3words), then AI for disguised contact info and explicit content. If the AI is down, casting fails closed.
 - **Warnings:** 5 contact-info attempts = that device is banned for good. As a backstop against clearing browser data, 15 attempts from one IP within 24h = that IP is blocked for 24h.
 - **Limits:** 3 bottles wash up per device per UTC day; 10 casts per device per day (protects the free AI quota).
+- **Starter bottles:** 12 app-written bottles (`seeds/starter_bottles.sql`, `source = 'system'`) are labelled "written by the app, not a person" on the shore. Real people's bottles are always handed out first, so starter bottles fade out as the ocean fills.
 - **48-hour hold:** set `HOLD_HOURS` in `wrangler.jsonc` (currently `0` = off, as it was on Base44).
 
 ## Known issues
