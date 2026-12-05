@@ -3,14 +3,26 @@ import { motion, AnimatePresence } from "framer-motion";
 import OceanBackground from "@/components/OceanBackground";
 import CastBottle from "@/components/CastBottle";
 import Shore from "@/components/Shore";
+import NotifyToggle from "@/components/NotifyToggle";
 import { cn } from "@/lib/utils";
 
+// A notification tap opens /?view=shore
+function initialView() {
+  try {
+    return new URLSearchParams(window.location.search).get("view") === "shore" ? "shore" : "cast";
+  } catch {
+    return "cast";
+  }
+}
+
 export default function Home() {
-  const [view, setView] = useState("cast");
+  const [view, setView] = useState(initialView);
+  const [fromNotification] = useState(() => initialView() === "shore");
 
   return (
     <div className="min-h-screen relative flex flex-col">
       <OceanBackground />
+      <NotifyToggle />
 
       {/* Header */}
       <header className="pt-12 pb-4 px-6 text-center">
@@ -73,7 +85,7 @@ export default function Home() {
               transition={{ duration: 0.3 }}
               className="w-full flex justify-center pt-4"
             >
-              <Shore />
+              <Shore autoCheck={fromNotification} />
             </motion.div>
           )}
         </AnimatePresence>

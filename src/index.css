@@ -5,6 +5,7 @@
 html,
 body {
   background: #050d1a;
+  overflow-x: hidden; /* things drift in from off-screen */
   color: #ecfeff;
   -webkit-font-smoothing: antialiased;
 }

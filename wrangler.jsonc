@@ -25,10 +25,18 @@
 
   "ai": { "binding": "AI" },
 
+  // Hourly: notify people whose shore has room. At 19:00 UTC (3 AM in the
+  // Philippines) it also deletes expired bottles for good.
+  "triggers": { "crons": ["0 * * * *"] },
+
   "vars": {
     // Workers AI model used for moderation (must support JSON mode).
     "MODERATION_MODEL": "@cf/meta/llama-3.3-70b-instruct-fp8-fast",
     // Hours a bottle must drift before it can wash up. 0 = off (same as Base44 today); 48 = the original plan.
-    "HOLD_HOURS": "0"
+    "HOLD_HOURS": "0",
+    // Days a bottle drifts before it, and every delivered copy, is deleted for good.
+    "BOTTLE_TTL_DAYS": "7",
+    // Contact for push services (VAPID "sub").
+    "VAPID_SUBJECT": "https://bottle.alphaca.app"
   }
 }

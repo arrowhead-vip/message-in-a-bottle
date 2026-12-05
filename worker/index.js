@@ -1,22 +1,34 @@
 // Message In A Bottle — Cloudflare Worker API.
 // Replaces the Base44 backend functions throwBottle and receiveBottles.
 //
-//   POST /api/cast   { message, mood }  -> cast a bottle into the ocean
-//   POST /api/shore                     -> receive up to DAILY_LIMIT bottles a day
+//   POST /api/cast               { message, mood }  cast a bottle into the ocean
+//   POST /api/shore                                 see your shore; empty spots fill up
+//   POST /api/letgo              { id }             let a bottle go (a new one can wash up)
+//   POST /api/notify/key                            public key for push subscriptions
+//   POST /api/notify/subscribe   { endpoint }       turn notifications on
+//   POST /api/notify/unsubscribe                    turn notifications off
+//   cron (hourly)                                   notify people with room on their shore;
+//                                                   once a day, delete expired bottles for good
 //
 // Every request carries an X-Device-Id header: a random ID the browser keeps.
 // Bans and limits follow the device, so people who share a mobile-network IP
 // don't get punished for each other. The IP is kept as a looser backstop.
 
 import { getClientIP, regexModerate, llmModerate } from "./moderation.js";
+import { getVapid, isValidEndpoint, sendPush } from "./push.js";
 
-const DAILY_LIMIT = 3;          // bottles that wash up per device per day
+const SHORE_SIZE = 3;           // things on someone's shore at once
+const DAILY_ARRIVALS = 9;       // max new arrivals per device per day (3 + 6 replacements)
+const MAX_SYSTEM_ITEMS = 3;     // app-written starter items a device can ever receive
 const MAX_STRIKES = 5;          // contact-info warnings before a device is banned for good
 const MAX_LENGTH = 500;         // characters per bottle
 const CASTS_PER_DAY = 10;       // casts per device per day (protects the free AI quota)
 const IP_MAX_STRIKES = 15;      // warnings from one IP within IP_WINDOW before a temporary IP ban
 const IP_WINDOW_MS = 24 * 3600 * 1000;
 const IP_BAN_MS = 24 * 3600 * 1000;
+const PUSH_PER_RUN = 40;        // free plan allows 50 outgoing requests per run
+const PUSH_GAP_MS = 22 * 3600 * 1000; // at most one notification per device per ~day
+const DAY_MS = 24 * 3600 * 1000;
 const MOODS = ["good", "bad", "neutral"];
 const DEVICE_ID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
@@ -27,9 +39,15 @@ export default {
     if (url.pathname.startsWith("/api/")) {
       try {
         if (request.method !== "POST") return json({ error: "Method not allowed." }, 405);
-        if (url.pathname === "/api/cast") return await cast(request, env);
-        if (url.pathname === "/api/shore") return await shore(request, env);
-        return json({ error: "Not found." }, 404);
+        switch (url.pathname) {
+          case "/api/cast": return await cast(request, env);
+          case "/api/shore": return await shore(request, env);
+          case "/api/letgo": return await letGo(request, env);
+          case "/api/notify/key": return json({ publicKey: (await getVapid(env)).pub });
+          case "/api/notify/subscribe": return await subscribe(request, env);
+          case "/api/notify/unsubscribe": return await unsubscribe(request, env);
+          default: return json({ error: "Not found." }, 404);
+        }
       } catch (err) {
         console.error(err);
         return json({ error: "The ocean is restless. Try again later." }, 500);
@@ -39,7 +57,17 @@ export default {
     // Everything else is the React app (static files).
     return env.ASSETS.fetch(request);
   },
+
+  async scheduled(event, env, ctx) {
+    const now = event.scheduledTime || Date.now();
+    if (new Date(now).getUTCHours() === 19) await cleanup(env, now); // 3 AM Philippine time
+    await notifyShores(env, now);
+  },
 };
+
+function ttlMs(env) {
+  return Math.max(1, Number(env.BOTTLE_TTL_DAYS || 7)) * DAY_MS;
+}
 
 // ---------------------------------------------------------------- cast
 
@@ -121,59 +149,200 @@ async function shore(request, env) {
   }
 
   const dayStart = startOfUtcDay(now);
-  const receivedToday = await env.DB.prepare(
+  const cutoff = now - ttlMs(env);
+  const onShore = await shoreRows(env, device, cutoff);
+  const arrivalsToday = await env.DB.prepare(
     "SELECT COUNT(*) AS n FROM deliveries WHERE receiver_device = ? AND created_at >= ?"
   ).bind(device, dayStart).first("n");
 
-  let delivered = 0;
-  const slotsLeft = DAILY_LIMIT - receivedToday;
-  if (slotsLeft > 0) {
-    // Bottles must drift for HOLD_HOURS before they can wash up (0 = off, as in Base44).
-    const holdMs = Math.max(0, Number(env.HOLD_HOURS || 0)) * 3600 * 1000;
-    // Real people's bottles first; app-written starter bottles only fill the gaps.
-    // Starter bottles skip the hold so a new ocean is never empty.
-    const { results: picked } = await env.DB.prepare(
-      `SELECT id, message, mood, created_at, source FROM bottles
-        WHERE status = 'floating' AND moderation_flag = 'clean'
-          AND sender_device != ? AND (created_at <= ? OR source = 'system')
-          AND id NOT IN (SELECT bottle_id FROM deliveries WHERE receiver_device = ?)
-        ORDER BY (source = 'system'), RANDOM() LIMIT ?`
-    ).bind(device, now - holdMs, device, slotsLeft).all();
-
+  const slots = Math.min(SHORE_SIZE - onShore.length, DAILY_ARRIVALS - arrivalsToday);
+  let newIds = [];
+  if (slots > 0) {
+    const picked = await pickArrivals(env, device, now, cutoff, slots);
     if (picked.length > 0) {
       const insert = env.DB.prepare(
         `INSERT OR IGNORE INTO deliveries
-           (id, bottle_id, receiver_device, receiver_ip, bottle_message, bottle_mood, bottle_cast_at, bottle_source, created_at)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`
+           (id, bottle_id, receiver_device, receiver_ip, bottle_message, bottle_mood, bottle_cast_at,
+            bottle_source, bottle_creature, created_at)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
       );
       await env.DB.batch(
         picked.map((b) =>
-          insert.bind(crypto.randomUUID(), b.id, device, ip, b.message, b.mood || "neutral", b.created_at, b.source || "user", now)
+          insert.bind(crypto.randomUUID(), b.id, device, ip, b.message, b.mood || "neutral", b.created_at,
+            b.source || "user", b.creature || null, now)
         )
       );
-      delivered = picked.length;
+      newIds = picked.map((b) => b.id);
     }
   }
 
-  const { results: rows } = await env.DB.prepare(
-    `SELECT bottle_id, bottle_message, bottle_mood, bottle_cast_at, bottle_source, created_at FROM deliveries
-      WHERE receiver_device = ? ORDER BY created_at DESC, bottle_cast_at DESC LIMIT 50`
-  ).bind(device).all();
-
-  const total = receivedToday + delivered;
+  const rows = newIds.length ? await shoreRows(env, device, cutoff) : onShore;
+  const arrivals = arrivalsToday + newIds.length;
   return json({
-    bottles: rows.map((d) => ({
-      id: d.bottle_id,
-      message: d.bottle_message,
-      mood: d.bottle_mood || "neutral",
-      created_date: new Date(d.bottle_cast_at).toISOString(),
-      system: d.bottle_source === "system",
-      today: d.created_at >= dayStart, // washed up today (shown on the sand)
-    })),
-    dailyLimit: DAILY_LIMIT,
-    receivedToday: total,
-    canReceiveMore: total < DAILY_LIMIT,
+    bottles: rows.map(toClient),
+    newIds,
+    shoreSize: SHORE_SIZE,
+    arrivalsToday: arrivals,
+    dailyArrivals: DAILY_ARRIVALS,
+    canReceiveMore: arrivals < DAILY_ARRIVALS,
   });
+}
+
+// What's on the shore: delivered, not let go, not expired.
+async function shoreRows(env, device, cutoff) {
+  const { results } = await env.DB.prepare(
+    `SELECT bottle_id, bottle_message, bottle_mood, bottle_cast_at, bottle_source, bottle_creature, created_at
+       FROM deliveries
+      WHERE receiver_device = ? AND dismissed_at IS NULL
+        AND (bottle_source = 'system' OR bottle_cast_at >= ?)
+      ORDER BY created_at ASC LIMIT ?`
+  ).bind(device, cutoff, SHORE_SIZE).all();
+  return results;
+}
+
+function toClient(d) {
+  return {
+    id: d.bottle_id,
+    message: d.bottle_message,
+    mood: d.bottle_mood || "neutral",
+    created_date: new Date(d.bottle_cast_at).toISOString(),
+    system: d.bottle_source === "system",
+    creature: d.bottle_source === "system" ? d.bottle_creature || "shell" : null,
+  };
+}
+
+// Real people's bottles first. App-written starter items only fill gaps,
+// and each device gets at most MAX_SYSTEM_ITEMS of them, ever.
+async function pickArrivals(env, device, now, cutoff, slots) {
+  const holdMs = Math.max(0, Number(env.HOLD_HOURS || 0)) * 3600 * 1000;
+  const { results: real } = await env.DB.prepare(
+    `SELECT id, message, mood, created_at, source, creature FROM bottles
+      WHERE source = 'user' AND status = 'floating' AND moderation_flag = 'clean'
+        AND sender_device != ? AND created_at <= ? AND created_at >= ?
+        AND id NOT IN (SELECT bottle_id FROM deliveries WHERE receiver_device = ?)
+      ORDER BY RANDOM() LIMIT ?`
+  ).bind(device, now - holdMs, cutoff, device, slots).all();
+
+  const left = slots - real.length;
+  if (left <= 0) return real;
+
+  const systemSoFar = await env.DB.prepare(
+    "SELECT COUNT(*) AS n FROM deliveries WHERE receiver_device = ? AND bottle_source = 'system'"
+  ).bind(device).first("n");
+  const allowance = Math.min(left, MAX_SYSTEM_ITEMS - systemSoFar);
+  if (allowance <= 0) return real;
+
+  const { results: system } = await env.DB.prepare(
+    `SELECT id, message, mood, created_at, source, creature FROM bottles
+      WHERE source = 'system' AND status = 'floating'
+        AND id NOT IN (SELECT bottle_id FROM deliveries WHERE receiver_device = ?)
+      ORDER BY RANDOM() LIMIT ?`
+  ).bind(device, allowance).all();
+  return [...real, ...system];
+}
+
+// ---------------------------------------------------------------- let it go
+
+async function letGo(request, env) {
+  const device = getDevice(request);
+  if (!device) return json({ error: "Missing device ID. Refresh the page and try again." }, 400);
+  let body;
+  try {
+    body = await request.json();
+  } catch {
+    body = {};
+  }
+  const id = typeof body?.id === "string" ? body.id.slice(0, 64) : "";
+  if (!id) return json({ error: "Which bottle?" }, 400);
+
+  const res = await env.DB.prepare(
+    "UPDATE deliveries SET dismissed_at = ? WHERE receiver_device = ? AND bottle_id = ? AND dismissed_at IS NULL"
+  ).bind(Date.now(), device, id).run();
+  return json({ ok: true, released: (res.meta?.changes ?? res.changes ?? 0) > 0 });
+}
+
+// ---------------------------------------------------------------- notifications
+
+async function subscribe(request, env) {
+  const device = getDevice(request);
+  if (!device) return json({ error: "Missing device ID. Refresh the page and try again." }, 400);
+  let body;
+  try {
+    body = await request.json();
+  } catch {
+    body = {};
+  }
+  if (!isValidEndpoint(body?.endpoint)) return json({ error: "This browser's notifications aren't supported." }, 400);
+  await env.DB.prepare(
+    `INSERT INTO push_subs (device, endpoint, created_at) VALUES (?, ?, ?)
+     ON CONFLICT (device) DO UPDATE SET endpoint = excluded.endpoint`
+  ).bind(device, body.endpoint, Date.now()).run();
+  return json({ ok: true });
+}
+
+async function unsubscribe(request, env) {
+  const device = getDevice(request);
+  if (!device) return json({ error: "Missing device ID. Refresh the page and try again." }, 400);
+  await env.DB.prepare("DELETE FROM push_subs WHERE device = ?").bind(device).run();
+  return json({ ok: true });
+}
+
+// Tell people "something washed up" only when it's true: their shore has room,
+// they haven't hit today's arrivals, and there's a bottle they haven't seen.
+async function notifyShores(env, now) {
+  const cutoff = now - ttlMs(env);
+  const dayStart = startOfUtcDay(now);
+  const { results: subs } = await env.DB.prepare(
+    `SELECT device, endpoint FROM push_subs
+      WHERE last_sent_at IS NULL OR last_sent_at < ?
+      ORDER BY COALESCE(last_sent_at, 0) ASC LIMIT ?`
+  ).bind(now - PUSH_GAP_MS, PUSH_PER_RUN).all();
+  if (subs.length === 0) return;
+
+  const vapid = await getVapid(env);
+  const subject = env.VAPID_SUBJECT || "https://bottle.alphaca.app";
+  for (const sub of subs) {
+    const onShore = (await shoreRows(env, sub.device, cutoff)).length;
+    const arrivals = await env.DB.prepare(
+      "SELECT COUNT(*) AS n FROM deliveries WHERE receiver_device = ? AND created_at >= ?"
+    ).bind(sub.device, dayStart).first("n");
+    const slots = Math.min(SHORE_SIZE - onShore, DAILY_ARRIVALS - arrivals);
+    if (slots <= 0) continue;
+    const waiting = await env.DB.prepare(
+      `SELECT 1 FROM bottles
+        WHERE source = 'user' AND status = 'floating' AND moderation_flag = 'clean'
+          AND sender_device != ? AND created_at >= ?
+          AND id NOT IN (SELECT bottle_id FROM deliveries WHERE receiver_device = ?)
+        LIMIT 1`
+    ).bind(sub.device, cutoff, sub.device).first();
+    if (!waiting) continue;
+
+    try {
+      const status = await sendPush(sub.endpoint, vapid, subject);
+      if (status === 404 || status === 410) {
+        await env.DB.prepare("DELETE FROM push_subs WHERE device = ?").bind(sub.device).run();
+      } else {
+        await env.DB.prepare("UPDATE push_subs SET last_sent_at = ? WHERE device = ?").bind(now, sub.device).run();
+      }
+    } catch (err) {
+      console.error("push failed", err);
+    }
+  }
+}
+
+// ---------------------------------------------------------------- expiry
+
+// Bottles older than BOTTLE_TTL_DAYS are deleted for good, together with every
+// copy delivered to a shore. Starter items never expire.
+export async function cleanup(env, now = Date.now()) {
+  const cutoff = now - ttlMs(env);
+  await env.DB.batch([
+    env.DB.prepare(
+      "DELETE FROM deliveries WHERE bottle_id IN (SELECT id FROM bottles WHERE source = 'user' AND created_at < ?)"
+    ).bind(cutoff),
+    env.DB.prepare("DELETE FROM deliveries WHERE bottle_source = 'user' AND bottle_cast_at < ?").bind(cutoff),
+    env.DB.prepare("DELETE FROM bottles WHERE source = 'user' AND created_at < ?").bind(cutoff),
+  ]);
 }
 
 // ---------------------------------------------------------------- strikes & bans

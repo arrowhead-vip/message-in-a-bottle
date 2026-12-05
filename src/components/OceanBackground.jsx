@@ -63,6 +63,31 @@ export default function OceanBackground() {
             d="M0,250 C360,290 600,210 960,250 C1140,270 1260,230 1440,250 L1440,320 L0,320 Z"
             style={{ animation: "wave-drift 6s ease-in-out infinite" }}
           />
+
+          {/* line crests on top of each wave */}
+          <g fill="none" strokeLinecap="round">
+            <path
+              d="M0,160 C320,220 480,100 720,160 C960,220 1120,100 1440,160"
+              stroke="rgba(165,243,252,0.18)"
+              strokeWidth="1.5"
+              vectorEffect="non-scaling-stroke"
+              style={{ animation: "wave-drift 12s ease-in-out infinite" }}
+            />
+            <path
+              d="M0,200 C240,260 560,140 840,200 C1080,260 1200,180 1440,200"
+              stroke="rgba(165,243,252,0.22)"
+              strokeWidth="1.5"
+              vectorEffect="non-scaling-stroke"
+              style={{ animation: "wave-drift 8s ease-in-out infinite reverse" }}
+            />
+            <path
+              d="M0,250 C360,290 600,210 960,250 C1140,270 1260,230 1440,250"
+              stroke="rgba(165,243,252,0.28)"
+              strokeWidth="1.5"
+              vectorEffect="non-scaling-stroke"
+              style={{ animation: "wave-drift 6s ease-in-out infinite" }}
+            />
+          </g>
         </svg>
       </div>
     </div>

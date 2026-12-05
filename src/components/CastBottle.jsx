@@ -58,7 +58,7 @@ export default function CastBottle() {
   if (result) {
     const glass = MOODS.find((m) => m.value === mood)?.glass;
     return (
-      <div className="flex flex-col items-center text-center max-w-md mx-auto w-full">
+      <div className="flex flex-col items-center text-center max-w-md mx-auto w-full pt-16">
         <ThrowAnimation glass={glass} />
         <motion.div
           initial={{ opacity: 0, y: 10 }}
@@ -66,7 +66,7 @@ export default function CastBottle() {
           transition={{ delay: 1.8, duration: 0.8 }}
           className="flex flex-col items-center"
         >
-          <p className="text-lg font-display text-cyan-50/90 leading-relaxed mt-6 mb-8">
+          <p className="text-lg font-display text-cyan-50/90 leading-relaxed mb-8">
             {result}
           </p>
           <Button
