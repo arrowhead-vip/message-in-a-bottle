@@ -6,6 +6,7 @@ import { Button } from "@/components/ui/button";
 import Bottle from "@/components/Bottle";
 import Creature, { CREATURES } from "@/components/Creature";
 import Shoreline from "@/components/Shoreline";
+import AdSlot from "@/components/AdSlot";
 import { cn } from "@/lib/utils";
 
 const MOOD_STYLES = {
@@ -190,6 +191,8 @@ export default function Shore({ autoCheck = false }) {
           </Button>
         </div>
       )}
+
+      <AdSlot />
 
       <ReadingNote bottle={reading} onClose={() => setReading(null)} onLetGo={letGo} />
     </motion.div>

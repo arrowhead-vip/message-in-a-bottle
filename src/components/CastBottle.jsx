@@ -6,6 +6,7 @@ import { Button } from "@/components/ui/button";
 import { cn } from "@/lib/utils";
 import CastSequence from "@/components/CastSequence";
 import CareCard from "@/components/CareCard";
+import AdSlot from "@/components/AdSlot";
 
 // The invitation above the text box changes each time, from light to heavy.
 const PROMPTS = [
@@ -111,6 +112,8 @@ export default function CastBottle() {
           >
             Cast another
           </Button>
+          {/* no ad after the help line appears */}
+          {!care && <AdSlot />}
         </motion.div>
       </div>
     );
@@ -234,6 +237,7 @@ export default function CastBottle() {
         </Button>
       </div>
 
+      <AdSlot />
     </motion.div>
   );
 }
