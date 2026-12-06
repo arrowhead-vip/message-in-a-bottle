@@ -1,7 +1,7 @@
 import { useEffect, useState } from "react";
 import { motion, AnimatePresence } from "framer-motion";
 import { Settings as SettingsIcon, X } from "lucide-react";
-import { api } from "@/lib/api";
+import { api, getDeviceId } from "@/lib/api";
 import { HELPLINES, getRegionSetting, setRegionSetting } from "@/lib/helplines";
 import CareCard from "@/components/CareCard";
 
@@ -13,6 +13,7 @@ export default function SettingsPanel() {
   const [open, setOpen] = useState(false);
   const [region, setRegion] = useState(getRegionSetting);
   const [detected, setDetected] = useState(null);
+  const [showId, setShowId] = useState(false);
 
   useEffect(() => {
     if (!open || detected) return;
@@ -114,6 +115,21 @@ export default function SettingsPanel() {
                 <p className="text-xs text-cyan-100/40 leading-relaxed">
                   Message In A Bottle is for people 18 and over. Messages are anonymous and are deleted within a day.
                 </p>
+                <p className="text-xs text-cyan-100/40 leading-relaxed mt-3">
+                  <a href="/privacy.html" className="underline underline-offset-4 hover:text-cyan-100">Privacy policy</a>
+                  {" · "}
+                  <a href="/terms.html" className="underline underline-offset-4 hover:text-cyan-100">Terms of use</a>
+                </p>
+                <button
+                  type="button"
+                  onClick={() => setShowId((v) => !v)}
+                  className="mt-3 text-xs text-cyan-100/40 underline underline-offset-4 hover:text-cyan-100"
+                >
+                  {showId ? "Hide my device ID" : "Show my device ID"}
+                </button>
+                {showId && (
+                  <p className="mt-1 text-[11px] font-mono text-cyan-100/60 break-all select-all">{getDeviceId()}</p>
+                )}
               </section>
             </motion.div>
           </motion.div>

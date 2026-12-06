@@ -72,6 +72,11 @@ export default function AgeGate() {
                     I'm under 18
                   </button>
                 </div>
+                <p className="mt-8 text-[11px] text-cyan-100/35">
+                  By continuing you agree to the{" "}
+                  <a href="/terms.html" className="underline underline-offset-4">terms</a> and{" "}
+                  <a href="/privacy.html" className="underline underline-offset-4">privacy policy</a>.
+                </p>
               </>
             )}
           </div>

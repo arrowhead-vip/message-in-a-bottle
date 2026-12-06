@@ -11,7 +11,7 @@
     "directory": "./dist",
     "binding": "ASSETS",
     "not_found_handling": "single-page-application",
-    "run_worker_first": ["/api/*"]
+    "run_worker_first": ["/api/*", "/.well-known/*"]
   },
 
   "d1_databases": [
@@ -35,6 +35,11 @@
     // because bottles are deleted after 24 hours.
     "HOLD_HOURS": "0",
     // Contact for push services (VAPID "sub").
-    "VAPID_SUBJECT": "https://bottle.alphaca.app"
+    "VAPID_SUBJECT": "https://bottle.alphaca.app",
+    // Android app (Trusted Web Activity). The app only opens full screen if the
+    // fingerprints here match its signing keys. Comma-separated SHA-256 fingerprints:
+    // the upload key, plus the "App signing key" from Play Console > Test and release > App integrity.
+    "ANDROID_PACKAGE": "com.alphaca.messageinabottle",
+    "ASSETLINKS_SHA256": "3F:B6:96:A3:26:91:F2:6C:E5:D5:45:C1:4B:F6:53:D8:CB:62:46:2F:E8:A0:63:7A:AA:C0:D3:7B:2A:F3:B9:5C"
   }
 }

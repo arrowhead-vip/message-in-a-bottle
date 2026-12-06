@@ -63,6 +63,9 @@ export default {
       }
     }
 
+    // Digital Asset Links: tells Android the Play Store app and this site belong together.
+    if (url.pathname === "/.well-known/assetlinks.json") return assetLinks(env);
+
     // Everything else is the React app (static files).
     return env.ASSETS.fetch(request);
   },
@@ -475,6 +478,30 @@ function contactViolationResponse(strike) {
     strikes: strike.count,
     strikesRemaining: strike.remaining,
   }, 422);
+}
+
+// ---------------------------------------------------------------- android app
+
+function assetLinks(env) {
+  const fingerprints = String(env.ASSETLINKS_SHA256 || "")
+    .split(",")
+    .map((f) => f.trim().toUpperCase())
+    .filter((f) => /^([0-9A-F]{2}:){31}[0-9A-F]{2}$/.test(f));
+  const body = fingerprints.length
+    ? [
+        {
+          relation: ["delegate_permission/common.handle_all_urls"],
+          target: {
+            namespace: "android_app",
+            package_name: env.ANDROID_PACKAGE || "com.alphaca.messageinabottle",
+            sha256_cert_fingerprints: fingerprints,
+          },
+        },
+      ]
+    : [];
+  return new Response(JSON.stringify(body, null, 2), {
+    headers: { "content-type": "application/json", "cache-control": "public, max-age=3600" },
+  });
 }
 
 // ---------------------------------------------------------------- helpers

@@ -34,6 +34,13 @@ Moved off Base44 onto Cloudflare's free tier:
 
 - **Phone regex false positives** (`worker/moderation.js`, `phoneRegex`): any 7+ digits in a row, with spaces/dashes/dots between them, counts as a phone number and earns a warning. A year range like `2019-2024` triggers it. Kept as-is on purpose for now (inherited from Base44); revisit if real users get warned for normal messages.
 
+## Android app (Google Play)
+
+`app/` wraps the site as a Trusted Web Activity (the live site, full screen in Chrome), so notifications and ads work unchanged.
+GitHub Actions (`.github/workflows/android.yml`) builds a signed `.aab` like Boon Quest's, using the repository secrets
+`ANDROID_KEYSTORE_BASE64` and `ANDROID_KEYSTORE_PASSWORD`. The Worker serves `/.well-known/assetlinks.json` from
+`ASSETLINKS_SHA256` in `wrangler.jsonc`. Guide: `app/APP_SETUP.md`. Privacy policy: `/privacy.html`, terms: `/terms.html`.
+
 ## Deploy
 
 Cloudflare Workers Builds, connected to this repo:

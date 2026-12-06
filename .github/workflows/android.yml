@@ -1,0 +1,81 @@
+# Builds the signed Android app bundle (.aab) for Google Play, like Boon Quest's.
+# The app is a Trusted Web Activity: it opens https://bottle.alphaca.app full screen in Chrome,
+# so the website's notifications and ads work inside the app unchanged.
+# Runs when app/ or this file changes, or by hand: Actions tab > "Build Android app" > Run workflow.
+# (Changes to the website itself don't need a new app build: the app always shows the live site.)
+# The finished file appears under the run's "Artifacts" as bottle-android.
+name: Build Android app
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths: ['app/**', '.github/workflows/android.yml']
+
+jobs:
+  android:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v5
+
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 22
+
+      - uses: actions/setup-java@v5
+        with:
+          distribution: temurin
+          java-version: 17
+
+      - name: Install Bubblewrap (Google's tool for wrapping a website as an Android app)
+        run: npm install -g @bubblewrap/cli
+
+      - name: Point Bubblewrap at the Java and Android SDK already on this machine
+        run: |
+          mkdir -p ~/.bubblewrap
+          echo "{\"jdkPath\":\"$JAVA_HOME\",\"androidSdkPath\":\"$ANDROID_SDK_ROOT\"}" > ~/.bubblewrap/config.json
+          cat ~/.bubblewrap/config.json
+
+      - name: Set version (each build gets a higher number, which Google Play requires)
+        working-directory: app
+        run: |
+          jq '.appVersionCode = ${{ github.run_number }} | .appVersionName = "1.0.${{ github.run_number }}"' twa-manifest.json > t.json && mv t.json twa-manifest.json
+          jq '{packageId, appVersionCode, appVersionName}' twa-manifest.json
+
+      - name: Create the Android project from twa-manifest.json
+        working-directory: app
+        run: yes | bubblewrap update --skipVersionUpgrade --manifest=./twa-manifest.json
+
+      - name: Build app bundle (signed when the key secrets are set)
+        working-directory: app
+        env:
+          KEYSTORE_B64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+          BUBBLEWRAP_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+          BUBBLEWRAP_KEY_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+        run: |
+          if [ -n "$KEYSTORE_B64" ] && [ -n "$BUBBLEWRAP_KEYSTORE_PASSWORD" ]; then
+            echo "$KEYSTORE_B64" | base64 -d > android.keystore
+            yes | bubblewrap build --skipPwaValidation --manifest=./twa-manifest.json
+            echo "Upload key fingerprint (for .well-known/assetlinks.json):"
+            keytool -list -v -keystore android.keystore -alias bottle -storepass "$BUBBLEWRAP_KEYSTORE_PASSWORD" | grep "SHA256:"
+            mv app-release-bundle.aab "bottle-1.0.${{ github.run_number }}-signed.aab"
+          else
+            echo "::warning::Signing key secrets are not set, so this bundle is UNSIGNED (test only, Google Play will not accept it)."
+            yes | bubblewrap build --skipPwaValidation --skipSigning --manifest=./twa-manifest.json
+            mv app-release-bundle.aab "bottle-1.0.${{ github.run_number }}-UNSIGNED-test-only.aab" 2>/dev/null || \
+              mv app/build/outputs/bundle/release/app-release.aab "bottle-1.0.${{ github.run_number }}-UNSIGNED-test-only.aab"
+          fi
+          ls -la *.aab
+
+      - name: Save the app bundle
+        uses: actions/upload-artifact@v4
+        with:
+          name: bottle-android
+          path: app/*.aab
+          if-no-files-found: error
+          retention-days: 30
+
+      - name: Remove signing key
+        if: always()
+        run: rm -f app/android.keystore

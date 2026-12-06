@@ -1,0 +1,5 @@
+# Everything Bubblewrap generates during the build. Only twa-manifest.json is kept.
+*
+!.gitignore
+!twa-manifest.json
+!APP_SETUP.md
