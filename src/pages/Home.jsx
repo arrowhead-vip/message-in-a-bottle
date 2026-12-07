@@ -21,7 +21,6 @@ function initialView() {
 
 export default function Home() {
   const [view, setView] = useState(initialView);
-  const [fromNotification] = useState(() => initialView() === "shore");
   // new people see "what is this?" once, right after the age question
   const [welcome, setWelcome] = useState(() => (isAdult() && !hasSeenWelcome() ? "first" : null));
 
@@ -97,7 +96,7 @@ export default function Home() {
               transition={{ duration: 0.3 }}
               className="w-full flex justify-center pt-4"
             >
-              <Shore autoCheck={fromNotification} />
+              <Shore />
             </motion.div>
           )}
         </AnimatePresence>

@@ -1,8 +1,7 @@
 import { api } from "@/lib/api";
 import { useState, useCallback, useEffect, useRef } from "react";
 import { motion, AnimatePresence, useReducedMotion } from "framer-motion";
-import { Loader2, Waves, Sparkles } from "lucide-react";
-import { Button } from "@/components/ui/button";
+import { Loader2, Sparkles, Flag, Ban } from "lucide-react";
 import Bottle from "@/components/Bottle";
 import Creature, { CREATURES } from "@/components/Creature";
 import Shoreline from "@/components/Shoreline";
@@ -53,7 +52,7 @@ function timeAgo(dateStr) {
 
 const wait = (ms) => new Promise((r) => setTimeout(r, ms));
 
-export default function Shore({ autoCheck = false }) {
+export default function Shore({ autoCheck = true }) {
   const [bottles, setBottles] = useState([]);
   const [arriving, setArriving] = useState(new Set());
   const [slots, setSlots] = useState({}); // bottle id -> spot index
@@ -94,6 +93,15 @@ export default function Shore({ autoCheck = false }) {
     }
   }, [autoCheck, checkShore]);
 
+  // Room on the shore and more could come today: look again every minute.
+  useEffect(() => {
+    if (!hasLoaded || bottles.length >= shoreSize || !canReceiveMore) return;
+    const t = setInterval(() => {
+      if (!document.hidden) checkShore();
+    }, 60000);
+    return () => clearInterval(t);
+  }, [hasLoaded, bottles.length, shoreSize, canReceiveMore, checkShore]);
+
   const openBottle = (bottle) => {
     setReading(bottle);
     if (!opened.has(bottle.id)) {
@@ -117,8 +125,16 @@ export default function Shore({ autoCheck = false }) {
     }
   };
 
+  // Report or block: the item leaves this person's shore right away, then the
+  // shore refills like after "Let it go".
+  const moderate = async (bottle, path, body) => {
+    const { data } = await api.post(path, { id: bottle.id, ...body });
+    setBottles((prev) => prev.filter((b) => b.id !== bottle.id));
+    wait(2600).then(checkShore).catch(() => {});
+    return data;
+  };
+
   const unopened = bottles.filter((b) => !opened.has(b.id)).length;
-  const hasRoom = bottles.length < shoreSize && canReceiveMore;
 
   return (
     <motion.div initial={{ opacity: 0 }} animate={{ opacity: 1 }} className="w-full max-w-md mx-auto">
@@ -146,8 +162,10 @@ export default function Shore({ autoCheck = false }) {
       />
 
       <div className="text-center min-h-[1.25rem]">
-        {!hasLoaded && (
-          <span className="text-sm text-cyan-200/40">Walk to the water's edge and see what the tide has brought.</span>
+        {loading && bottles.length === 0 && (
+          <span className="inline-flex items-center gap-2 text-sm text-cyan-200/40">
+            <Loader2 className="w-4 h-4 animate-spin" /> Waiting for the tide…
+          </span>
         )}
         {hasLoaded && !error && bottles.length > 0 && (
           <span className="text-xs text-cyan-200/40 uppercase tracking-widest">
@@ -161,7 +179,7 @@ export default function Shore({ autoCheck = false }) {
         {hasLoaded && !error && bottles.length === 0 && !loading && (
           <span className="text-sm text-cyan-200/40">
             {canReceiveMore
-              ? "The tide hasn't brought anything yet. Check back later."
+              ? "The tide hasn't brought anything yet. It'll wash up here when it does."
               : "That's all the ocean has for you today. The shore clears at midnight."}
           </span>
         )}
@@ -169,32 +187,16 @@ export default function Shore({ autoCheck = false }) {
 
       {error && <p className="text-sm text-rose-300/80 text-center pt-3 leading-relaxed">{error}</p>}
 
-      {(!hasLoaded || hasRoom) && (
-        <div className="flex justify-center mt-6">
-          <Button
-            onClick={checkShore}
-            disabled={loading}
-            variant="outline"
-            className="border-cyan-400/20 text-cyan-200 hover:bg-cyan-400/10 hover:text-cyan-100 px-6 py-2.5 rounded-full backdrop-blur-sm"
-          >
-            {loading ? (
-              <>
-                <Loader2 className="w-4 h-4 mr-2 animate-spin" />
-                Waiting for the tide…
-              </>
-            ) : (
-              <>
-                <Waves className="w-4 h-4 mr-2" />
-                Check the shore
-              </>
-            )}
-          </Button>
-        </div>
-      )}
 
       <AdSlot />
 
-      <ReadingNote bottle={reading} onClose={() => setReading(null)} onLetGo={letGo} />
+      <ReadingNote
+        bottle={reading}
+        onClose={() => setReading(null)}
+        onLetGo={letGo}
+        onReport={(b, reason, block) => moderate(b, "/api/report", { reason, block })}
+        onBlock={(b) => moderate(b, "/api/block", {})}
+      />
     </motion.div>
   );
 }
@@ -307,7 +309,45 @@ export function Beach({ bottles, arriving = new Set(), slots = {}, opened, onOpe
 
 // ---------------------------------------------------------------- the opened note
 
-export function ReadingNote({ bottle, onClose, onLetGo }) {
+const REASONS = [
+  ["contact", "Sharing contact details"],
+  ["sexual", "Sexual or explicit"],
+  ["hate", "Hate or harassment"],
+  ["threat", "Threats or violence"],
+  ["self_harm", "Someone may be in danger"],
+  ["spam", "Spam or ads"],
+  ["other", "Something else"],
+];
+
+export function ReadingNote({ bottle, onClose, onLetGo, onReport, onBlock }) {
+  const [mode, setMode] = useState("read"); // read | report | block | done
+  const [reason, setReason] = useState("");
+  const [alsoBlock, setAlsoBlock] = useState(false);
+  const [busy, setBusy] = useState(false);
+  const [doneText, setDoneText] = useState("");
+  const [failed, setFailed] = useState("");
+
+  useEffect(() => {
+    setMode("read");
+    setReason("");
+    setAlsoBlock(false);
+    setFailed("");
+  }, [bottle?.id]);
+
+  const run = async (fn, text) => {
+    setBusy(true);
+    setFailed("");
+    try {
+      await fn();
+      setDoneText(text);
+      setMode("done");
+    } catch (err) {
+      setFailed(err?.response?.data?.error || "That didn't go through. Try again.");
+    } finally {
+      setBusy(false);
+    }
+  };
+
   useEffect(() => {
     if (!bottle) return;
     const onKey = (e) => e.key === "Escape" && onClose();
@@ -364,23 +404,127 @@ export function ReadingNote({ bottle, onClose, onLetGo }) {
               {bottle.message}
             </motion.p>
 
-            <div className="mt-7 flex justify-center gap-3">
-              <button
-                type="button"
-                onClick={onClose}
-                className="text-sm text-[#5b4d36]/80 rounded-full px-4 py-1.5 hover:bg-[#5b4d36]/10 transition-colors"
-              >
-                Close
-              </button>
-              <button
-                type="button"
-                onClick={() => onLetGo(bottle)}
-                autoFocus
-                className="text-sm text-[#5b4d36] border border-[#5b4d36]/30 rounded-full px-5 py-1.5 hover:bg-[#5b4d36]/10 transition-colors"
-              >
-                Let it go
-              </button>
-            </div>
+            {mode === "read" && (
+              <>
+                <div className="mt-7 flex justify-center gap-3">
+                  <button
+                    type="button"
+                    onClick={onClose}
+                    className="text-sm text-[#5b4d36]/80 rounded-full px-4 py-1.5 hover:bg-[#5b4d36]/10 transition-colors"
+                  >
+                    Close
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => onLetGo(bottle)}
+                    autoFocus
+                    className="text-sm text-[#5b4d36] border border-[#5b4d36]/30 rounded-full px-5 py-1.5 hover:bg-[#5b4d36]/10 transition-colors"
+                  >
+                    Let it go
+                  </button>
+                </div>
+                <div className="mt-5 flex justify-center gap-5 text-[11px] text-[#7a6a4c]">
+                  <button type="button" onClick={() => setMode("report")} className="inline-flex items-center gap-1 hover:text-[#3b3226]">
+                    <Flag className="w-3 h-3" /> Report
+                  </button>
+                  {!bottle.system && (
+                    <button type="button" onClick={() => setMode("block")} className="inline-flex items-center gap-1 hover:text-[#3b3226]">
+                      <Ban className="w-3 h-3" /> Block sender
+                    </button>
+                  )}
+                </div>
+              </>
+            )}
+
+            {mode === "report" && (
+              <div className="mt-6 border-t border-[#5b4d36]/15 pt-5">
+                <p className="text-sm text-[#3b3226] mb-3">What's wrong with this message?</p>
+                <div className="space-y-1.5" role="radiogroup" aria-label="Reason">
+                  {REASONS.map(([value, label]) => (
+                    <label key={value} className="flex items-center gap-2 text-sm text-[#3b3226] cursor-pointer">
+                      <input
+                        type="radio"
+                        name="reason"
+                        value={value}
+                        checked={reason === value}
+                        onChange={() => setReason(value)}
+                        className="accent-[#5b4d36]"
+                      />
+                      {label}
+                    </label>
+                  ))}
+                </div>
+                {!bottle.system && (
+                  <label className="mt-4 flex items-start gap-2 text-xs text-[#5b4d36] cursor-pointer">
+                    <input
+                      type="checkbox"
+                      checked={alsoBlock}
+                      onChange={(e) => setAlsoBlock(e.target.checked)}
+                      className="mt-0.5 accent-[#5b4d36]"
+                    />
+                    Also block this sender, so their bottles never reach me again
+                  </label>
+                )}
+                {failed && <p className="mt-3 text-xs text-rose-700">{failed}</p>}
+                <div className="mt-5 flex justify-center gap-3">
+                  <button type="button" onClick={() => setMode("read")} className="text-sm text-[#5b4d36]/80 rounded-full px-4 py-1.5 hover:bg-[#5b4d36]/10">
+                    Back
+                  </button>
+                  <button
+                    type="button"
+                    disabled={!reason || busy}
+                    onClick={() =>
+                      run(
+                        () => onReport(bottle, reason, alsoBlock),
+                        alsoBlock
+                          ? "Thank you. It's been reported, removed from your shore, and you won't get bottles from this sender again."
+                          : "Thank you. It's been reported and removed from your shore."
+                      )
+                    }
+                    className="text-sm text-[#5b4d36] border border-[#5b4d36]/30 rounded-full px-5 py-1.5 hover:bg-[#5b4d36]/10 disabled:opacity-40"
+                  >
+                    {busy ? "Sending…" : "Send report"}
+                  </button>
+                </div>
+              </div>
+            )}
+
+            {mode === "block" && (
+              <div className="mt-6 border-t border-[#5b4d36]/15 pt-5 text-center">
+                <p className="text-sm text-[#3b3226]">Block this sender?</p>
+                <p className="mt-1 text-xs text-[#5b4d36]">
+                  This message leaves your shore, and their bottles will never reach you again. They won't know.
+                </p>
+                {failed && <p className="mt-3 text-xs text-rose-700">{failed}</p>}
+                <div className="mt-5 flex justify-center gap-3">
+                  <button type="button" onClick={() => setMode("read")} className="text-sm text-[#5b4d36]/80 rounded-full px-4 py-1.5 hover:bg-[#5b4d36]/10">
+                    Back
+                  </button>
+                  <button
+                    type="button"
+                    disabled={busy}
+                    onClick={() => run(() => onBlock(bottle), "Blocked. You won't get bottles from this sender again.")}
+                    className="text-sm text-[#5b4d36] border border-[#5b4d36]/30 rounded-full px-5 py-1.5 hover:bg-[#5b4d36]/10 disabled:opacity-40"
+                  >
+                    {busy ? "Blocking…" : "Block"}
+                  </button>
+                </div>
+              </div>
+            )}
+
+            {mode === "done" && (
+              <div className="mt-6 border-t border-[#5b4d36]/15 pt-5 text-center">
+                <p className="text-sm text-[#3b3226]">{doneText}</p>
+                <button
+                  type="button"
+                  onClick={onClose}
+                  autoFocus
+                  className="mt-5 text-sm text-[#5b4d36] border border-[#5b4d36]/30 rounded-full px-5 py-1.5 hover:bg-[#5b4d36]/10"
+                >
+                  Close
+                </button>
+              </div>
+            )}
           </motion.div>
         </motion.div>
       )}

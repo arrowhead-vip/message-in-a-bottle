@@ -4,6 +4,8 @@
 //   POST /api/cast               { message, mood }  cast a bottle into the ocean
 //   POST /api/shore                                 see today's shore; empty spots fill up
 //   POST /api/letgo              { id }             let a bottle go (another may wash up)
+//   POST /api/report             { id, reason }     report a message (removes it from your shore)
+//   POST /api/block              { id }             never get bottles from that sender again
 //   POST /api/region                                the country we detect (for local help lines)
 //   POST /api/notify/key                            public key for push subscriptions
 //   POST /api/notify/subscribe   { endpoint }       turn notifications on
@@ -37,6 +39,9 @@ const IP_BAN_MS = 24 * 3600 * 1000;
 const PUSH_PER_RUN = 40;        // free plan allows 50 outgoing requests per run
 const PUSH_GAP_MS = 22 * 3600 * 1000; // at most one notification per device per ~day
 const DAY_MS = 24 * 3600 * 1000;
+const REPORT_TTL_MS = 30 * DAY_MS;  // reports are kept 30 days for review
+const REPORTS_TO_SINK = 2;          // reports from different people that take a bottle out of the ocean
+const REPORT_REASONS = ["contact", "sexual", "hate", "threat", "self_harm", "spam", "other"];
 const MOODS = ["good", "bad", "neutral"];
 const DEVICE_ID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
@@ -51,6 +56,8 @@ export default {
           case "/api/cast": return await cast(request, env);
           case "/api/shore": return await shore(request, env);
           case "/api/letgo": return await letGo(request, env);
+          case "/api/report": return await report(request, env);
+          case "/api/block": return await block(request, env);
           case "/api/region": return json({ country: getCountry(request) });
           case "/api/notify/key": return json({ publicKey: (await getVapid(env)).pub });
           case "/api/notify/subscribe": return await subscribe(request, env);
@@ -207,13 +214,13 @@ async function shore(request, env) {
       const insert = env.DB.prepare(
         `INSERT OR IGNORE INTO deliveries
            (id, bottle_id, receiver_device, receiver_ip, bottle_message, bottle_mood, bottle_cast_at,
-            bottle_source, bottle_creature, created_at)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
+            bottle_source, bottle_creature, bottle_sender, created_at)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
       );
       await env.DB.batch(
         picked.map((b) =>
           insert.bind(crypto.randomUUID(), b.id, device, ip, b.message, b.mood || "neutral", b.created_at,
-            b.source || "user", b.creature || null, now)
+            b.source || "user", b.creature || null, b.source === "system" ? null : b.sender_device, now)
         )
       );
       const sys = picked.filter((b) => b.source === "system");
@@ -276,12 +283,13 @@ async function pickArrivals(env, device, now, slots, today) {
 
   const { results: real } = userRoom
     ? await env.DB.prepare(
-        `SELECT id, message, mood, created_at, source, creature FROM bottles
+        `SELECT id, message, mood, created_at, source, creature, sender_device FROM bottles
           WHERE source = 'user' AND status = 'floating' AND moderation_flag = 'clean'
             AND sender_device != ? AND created_at <= ? AND created_at >= ?
             AND id NOT IN (SELECT bottle_id FROM deliveries WHERE receiver_device = ?)
+            AND sender_device NOT IN (SELECT blocked_device FROM blocks WHERE device = ?)
           ORDER BY RANDOM() LIMIT ?`
-      ).bind(device, now - holdMs, cutoff, device, userRoom).all()
+      ).bind(device, now - holdMs, cutoff, device, device, userRoom).all()
     : { results: [] };
 
   const left = Math.min(slots - real.length, SYSTEM_MAX_PER_DAY - today.system, remaining - real.length);
@@ -324,6 +332,83 @@ async function letGo(request, env) {
     "UPDATE deliveries SET dismissed_at = ? WHERE receiver_device = ? AND bottle_id = ? AND dismissed_at IS NULL"
   ).bind(Date.now(), device, id).run();
   return json({ ok: true, released: (res.meta?.changes ?? res.changes ?? 0) > 0 });
+}
+
+// ---------------------------------------------------------------- report & block
+
+async function readDelivery(request, env) {
+  const device = getDevice(request);
+  if (!device) return { error: json({ error: "Missing device ID. Refresh the page and try again." }, 400) };
+  let body;
+  try {
+    body = await request.json();
+  } catch {
+    body = {};
+  }
+  const id = typeof body?.id === "string" ? body.id.slice(0, 64) : "";
+  if (!id) return { error: json({ error: "Which message?" }, 400) };
+  // Only things that actually washed up on this person's shore can be reported or blocked.
+  const delivery = await env.DB.prepare(
+    `SELECT bottle_id, bottle_message, bottle_source, bottle_sender FROM deliveries
+      WHERE receiver_device = ? AND bottle_id = ? LIMIT 1`
+  ).bind(device, id).first();
+  if (!delivery) return { error: json({ error: "That message isn't on your shore." }, 404) };
+  return { device, body, delivery };
+}
+
+async function hideFromShore(env, device, bottleId, now) {
+  await env.DB.prepare(
+    "UPDATE deliveries SET dismissed_at = ? WHERE receiver_device = ? AND bottle_id = ? AND dismissed_at IS NULL"
+  ).bind(now, device, bottleId).run();
+}
+
+async function addBlock(env, device, sender, now) {
+  if (!sender || sender === device) return false;
+  await env.DB.prepare("INSERT OR IGNORE INTO blocks (device, blocked_device, created_at) VALUES (?, ?, ?)")
+    .bind(device, sender, now).run();
+  return true;
+}
+
+async function report(request, env) {
+  const r = await readDelivery(request, env);
+  if (r.error) return r.error;
+  const { device, body, delivery } = r;
+  const now = Date.now();
+  const reason = REPORT_REASONS.includes(body?.reason) ? body.reason : "other";
+
+  await env.DB.prepare(
+    `INSERT OR IGNORE INTO reports (id, bottle_id, reporter_device, sender_device, reason, message, created_at)
+     VALUES (?, ?, ?, ?, ?, ?, ?)`
+  ).bind(crypto.randomUUID(), delivery.bottle_id, device, delivery.bottle_sender, reason,
+    (delivery.bottle_message || "").slice(0, 600), now).run();
+  await hideFromShore(env, device, delivery.bottle_id, now);
+
+  // Enough different people reported it: take it out of the ocean for everyone.
+  let sunk = false;
+  if (delivery.bottle_source !== "system") {
+    const n = await env.DB.prepare("SELECT COUNT(*) AS n FROM reports WHERE bottle_id = ?")
+      .bind(delivery.bottle_id).first("n");
+    if (n >= REPORTS_TO_SINK) {
+      await env.DB.prepare("UPDATE bottles SET status = 'sunk' WHERE id = ? AND source = 'user'")
+        .bind(delivery.bottle_id).run();
+      sunk = true;
+    }
+  }
+  const blocked = body?.block === true && delivery.bottle_source !== "system"
+    ? await addBlock(env, device, delivery.bottle_sender, now)
+    : false;
+  return json({ ok: true, blocked, sunk });
+}
+
+async function block(request, env) {
+  const r = await readDelivery(request, env);
+  if (r.error) return r.error;
+  const { device, delivery } = r;
+  if (delivery.bottle_source === "system") return json({ error: "That one was written by the app." }, 400);
+  const now = Date.now();
+  const blocked = await addBlock(env, device, delivery.bottle_sender, now);
+  await hideFromShore(env, device, delivery.bottle_id, now);
+  return json({ ok: true, blocked });
 }
 
 // ---------------------------------------------------------------- notifications
@@ -378,8 +463,9 @@ async function notifyShores(env, now) {
         WHERE source = 'user' AND status = 'floating' AND moderation_flag = 'clean'
           AND sender_device != ? AND created_at >= ?
           AND id NOT IN (SELECT bottle_id FROM deliveries WHERE receiver_device = ?)
+          AND sender_device NOT IN (SELECT blocked_device FROM blocks WHERE device = ?)
         LIMIT 1`
-    ).bind(sub.device, cutoff, sub.device).first();
+    ).bind(sub.device, cutoff, sub.device, sub.device).first();
     if (!waiting) continue;
 
     try {
@@ -403,6 +489,7 @@ export async function cleanup(env, now = Date.now()) {
   await env.DB.batch([
     env.DB.prepare("DELETE FROM bottles WHERE source = 'user' AND created_at < ?").bind(now - BOTTLE_TTL_MS),
     env.DB.prepare("DELETE FROM deliveries WHERE created_at < ?").bind(now - DELIVERY_TTL_MS),
+    env.DB.prepare("DELETE FROM reports WHERE created_at < ?").bind(now - REPORT_TTL_MS),
   ]);
 }
 

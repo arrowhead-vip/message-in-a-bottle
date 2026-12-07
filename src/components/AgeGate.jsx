@@ -1,10 +1,30 @@
 import { useState } from "react";
 import { motion, AnimatePresence } from "framer-motion";
 
-// First visit: Message In A Bottle is for adults (18+). The answer is remembered
-// on this device. Under 18 keeps the app closed on this device.
+// First visit: Message In A Bottle is for adults (18+), and people must agree to
+// the terms before they can cast (Google Play's user-generated content rules).
+// Both answers are remembered on this device. Under 18 keeps the app closed here.
+// Bump TERMS_VERSION when the terms change, so everyone agrees to the new ones.
 
 const KEY = "mib-age";
+const TERMS_KEY = "mib-terms";
+const TERMS_VERSION = "2026-12-07";
+
+function termsAccepted() {
+  try {
+    return localStorage.getItem(TERMS_KEY) === TERMS_VERSION;
+  } catch {
+    return false;
+  }
+}
+
+function acceptTerms() {
+  try {
+    localStorage.setItem(TERMS_KEY, TERMS_VERSION);
+  } catch {
+    /* ignore */
+  }
+}
 
 function load() {
   try {
@@ -23,13 +43,15 @@ function save(value) {
 }
 
 export function isAdult() {
-  return load() === "adult";
+  return load() === "adult" && termsAccepted();
 }
 
 export default function AgeGate({ onAdult }) {
-  const [answer, setAnswer] = useState(load);
+  const [answer, setAnswer] = useState(() => (load() === "adult" && !termsAccepted() ? null : load()));
+  const [agreed, setAgreed] = useState(false);
 
   const choose = (value) => {
+    if (value === "adult") acceptTerms();
     save(value);
     setAnswer(value);
     if (value === "adult") onAdult?.();
@@ -61,11 +83,26 @@ export default function AgeGate({ onAdult }) {
                 <p className="text-sm text-cyan-100/70 leading-relaxed mb-8">
                   Here, strangers share anonymous thoughts. It's for people 18 and over.
                 </p>
+                <label className="mb-6 flex items-start gap-3 text-left text-sm text-cyan-100/70 cursor-pointer">
+                  <input
+                    type="checkbox"
+                    checked={agreed}
+                    onChange={(e) => setAgreed(e.target.checked)}
+                    className="mt-1 h-4 w-4 shrink-0 accent-cyan-400"
+                  />
+                  <span>
+                    I agree to the{" "}
+                    <a href="/terms.html" className="underline underline-offset-4 text-cyan-100">terms of use</a> and{" "}
+                    <a href="/privacy.html" className="underline underline-offset-4 text-cyan-100">privacy policy</a>,
+                    including no contact details and no harmful content.
+                  </span>
+                </label>
                 <div className="flex flex-col gap-3">
                   <button
                     type="button"
                     onClick={() => choose("adult")}
-                    className="rounded-full border border-cyan-300/40 px-6 py-2.5 text-sm text-cyan-100 hover:bg-cyan-400/10"
+                    disabled={!agreed}
+                    className="rounded-full border border-cyan-300/40 px-6 py-2.5 text-sm text-cyan-100 hover:bg-cyan-400/10 disabled:opacity-35 disabled:hover:bg-transparent"
                   >
                     I'm 18 or older
                   </button>
@@ -77,11 +114,6 @@ export default function AgeGate({ onAdult }) {
                     I'm under 18
                   </button>
                 </div>
-                <p className="mt-8 text-[11px] text-cyan-100/35">
-                  By continuing you agree to the{" "}
-                  <a href="/terms.html" className="underline underline-offset-4">terms</a> and{" "}
-                  <a href="/privacy.html" className="underline underline-offset-4">privacy policy</a>.
-                </p>
               </>
             )}
           </div>
