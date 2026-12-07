@@ -40,6 +40,6 @@
     // fingerprints here match its signing keys. Comma-separated SHA-256 fingerprints:
     // the upload key, plus the "App signing key" from Play Console > Test and release > App integrity.
     "ANDROID_PACKAGE": "com.alphaca.messageinabottle",
-    "ASSETLINKS_SHA256": "3F:B6:96:A3:26:91:F2:6C:E5:D5:45:C1:4B:F6:53:D8:CB:62:46:2F:E8:A0:63:7A:AA:C0:D3:7B:2A:F3:B9:5C"
+    "ASSETLINKS_SHA256": "D6:C4:DD:C6:E8:79:F7:FA:B2:81:05:F9:EE:B0:5E:EC:B1:E5:4B:2C:5C:3F:80:4D:AA:89:49:00:43:82:4F:19,3F:B6:96:A3:26:91:F2:6C:E5:D5:45:C1:4B:F6:53:D8:CB:62:46:2F:E8:A0:63:7A:AA:C0:D3:7B:2A:F3:B9:5C"
   }
 }
