@@ -33,6 +33,16 @@ jobs:
 
       - name: Point Bubblewrap at the Java and Android SDK already on this machine
         run: |
+          # Bubblewrap looks for sdkmanager at <sdk>/tools/bin; GitHub's machines have it at <sdk>/cmdline-tools/latest/bin
+          if [ ! -e "$ANDROID_SDK_ROOT/tools/bin/sdkmanager" ]; then
+            ln -sfn "$ANDROID_SDK_ROOT/cmdline-tools/latest" "$ANDROID_SDK_ROOT/tools" 2>/dev/null \
+              || sudo ln -sfn "$ANDROID_SDK_ROOT/cmdline-tools/latest" "$ANDROID_SDK_ROOT/tools"
+          fi
+          ls -la "$ANDROID_SDK_ROOT/tools/bin/sdkmanager"
+          # the build tools version Bubblewrap uses, installed up front so it never stops to ask
+          yes | "$ANDROID_SDK_ROOT/cmdline-tools/latest/bin/sdkmanager" --licenses > /dev/null || true
+          "$ANDROID_SDK_ROOT/cmdline-tools/latest/bin/sdkmanager" --install "build-tools;36.1.0" "platforms;android-36" > /dev/null
+          ls "$ANDROID_SDK_ROOT/build-tools"
           mkdir -p ~/.bubblewrap
           echo "{\"jdkPath\":\"$JAVA_HOME\",\"androidSdkPath\":\"$ANDROID_SDK_ROOT\"}" > ~/.bubblewrap/config.json
           cat ~/.bubblewrap/config.json
