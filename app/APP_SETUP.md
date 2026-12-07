@@ -6,7 +6,8 @@ change straight away. You only rebuild the app to change its name, icon, colours
 
 The build works like Boon Quest's: GitHub Actions builds a signed `.aab` and you upload it to Play Console.
 
-> Not built yet. The first GitHub Actions run is the first real test of this setup. If it fails, send the log to Claude.
+> The GitHub build works (first successful build: run #2). Bubblewrap needs the old `tools/` SDK layout, which the
+> workflow links to `cmdline-tools/latest` on GitHub's machines.
 
 ## 1. Add the signing key to GitHub (once)
 In github.com/arrowhead-vip/message-in-a-bottle > Settings > Secrets and variables > Actions > New repository secret:
