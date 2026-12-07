@@ -22,12 +22,17 @@ function save(value) {
   }
 }
 
-export default function AgeGate() {
+export function isAdult() {
+  return load() === "adult";
+}
+
+export default function AgeGate({ onAdult }) {
   const [answer, setAnswer] = useState(load);
 
   const choose = (value) => {
     save(value);
     setAnswer(value);
+    if (value === "adult") onAdult?.();
   };
 
   return (

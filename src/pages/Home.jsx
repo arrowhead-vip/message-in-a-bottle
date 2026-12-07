@@ -6,7 +6,8 @@ import Shore from "@/components/Shore";
 import NotifyToggle from "@/components/NotifyToggle";
 import SoundToggle from "@/components/SoundToggle";
 import SettingsPanel from "@/components/SettingsPanel";
-import AgeGate from "@/components/AgeGate";
+import AgeGate, { isAdult } from "@/components/AgeGate";
+import WelcomePopup, { hasSeenWelcome } from "@/components/WelcomePopup";
 import { cn } from "@/lib/utils";
 
 // A notification tap opens /?view=shore
@@ -21,11 +22,14 @@ function initialView() {
 export default function Home() {
   const [view, setView] = useState(initialView);
   const [fromNotification] = useState(() => initialView() === "shore");
+  // new people see "what is this?" once, right after the age question
+  const [welcome, setWelcome] = useState(() => (isAdult() && !hasSeenWelcome() ? "first" : null));
 
   return (
     <div className="min-h-screen relative flex flex-col">
       <OceanBackground />
-      <AgeGate />
+      <AgeGate onAdult={() => !hasSeenWelcome() && setWelcome("first")} />
+      <WelcomePopup open={!!welcome} first={welcome === "first"} onClose={() => setWelcome(null)} />
       <div className="fixed top-3 right-3 z-40 flex items-start gap-2">
         <SoundToggle />
         <NotifyToggle />

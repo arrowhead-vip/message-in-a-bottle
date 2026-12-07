@@ -4,6 +4,7 @@ import { Settings as SettingsIcon, X } from "lucide-react";
 import { api, getDeviceId } from "@/lib/api";
 import { HELPLINES, getRegionSetting, setRegionSetting } from "@/lib/helplines";
 import CareCard from "@/components/CareCard";
+import WelcomePopup from "@/components/WelcomePopup";
 
 // App settings. Region decides which help line we suggest: by default it comes
 // from the internet connection (country only, no location permission, nothing
@@ -14,6 +15,7 @@ export default function SettingsPanel() {
   const [region, setRegion] = useState(getRegionSetting);
   const [detected, setDetected] = useState(null);
   const [showId, setShowId] = useState(false);
+  const [about, setAbout] = useState(false);
 
   useEffect(() => {
     if (!open || detected) return;
@@ -112,6 +114,13 @@ export default function SettingsPanel() {
 
               <section>
                 <p className="text-xs uppercase tracking-widest text-cyan-200/50 mb-2">About</p>
+                <button
+                  type="button"
+                  onClick={() => setAbout(true)}
+                  className="mb-3 w-full rounded-xl border border-white/10 bg-white/5 px-4 py-3 text-left text-sm text-cyan-50/90 hover:bg-white/10"
+                >
+                  What is Message In A Bottle?
+                </button>
                 <p className="text-xs text-cyan-100/40 leading-relaxed">
                   Message In A Bottle is for people 18 and over. Messages are anonymous and are deleted within a day.
                 </p>
@@ -135,6 +144,7 @@ export default function SettingsPanel() {
           </motion.div>
         )}
       </AnimatePresence>
+      <WelcomePopup open={about} onClose={() => setAbout(false)} />
     </>
   );
 }
